@@ -2334,6 +2334,15 @@
               R(ox + 2, cy + 2, cw - 4, 4, "rgba(255,255,255,0.92)");
               R(ox + 6, cy, cw - 12, 3, "#fff");
             });
+            /* Distant birds */
+            for (let i = 0; i < 3; i++) {
+              const bx = ((t / 35 + i * 130) % (W + 24)) - 12,
+                by = 8 + i * 6,
+                flap = ((t / 140 + i) | 0) % 2;
+              R(bx, by, 2, 1, "#3a2a22");
+              R(bx - (flap ? 3 : 2), by - 1, flap ? 3 : 2, 1, "#3a2a22");
+              R(bx + 2, by - 1, flap ? 3 : 2, 1, "#3a2a22");
+            }
             /* Layered rolling hills */
             for (let i = 0; i < W; i += 4) {
               const h1 = 9 + Math.round(Math.sin(i * 0.035 + 1) * 4),
@@ -2342,6 +2351,20 @@
               R(i, HY - h2, 4, h2, "#459c4a");
             }
             R(0, HY - 3, W, 3, "#36803b");
+            /* Windmill on the left ridge */
+            R(54, 16, 8, 26, "#b08968");
+            R(55, 17, 6, 24, "#f0e0c0");
+            R(56, 24, 4, 4, "#5b3a1e");
+            R(56, 32, 4, 3, "#7ec8e8");
+            const spin = t / 480;
+            for (let b = 0; b < 4; b++) {
+              const a = spin + (b * Math.PI) / 2,
+                dx = Math.cos(a),
+                dy = Math.sin(a);
+              R(56 + dx * 5, 15 + dy * 5, 3, 2, "#fffaf0");
+              R(56 + dx * 9, 15 + dy * 9, 3, 2, "#e7dcc8");
+            }
+            R(56, 14, 3, 3, "#5b3a1e");
           } else if (z === 1) {
             sky.addColorStop(0, "#10132b");
             sky.addColorStop(0.6, "#1f2a4d");
@@ -2359,6 +2382,9 @@
             for (let i = 0; i < 24; i++)
               if (((t / 400 + i) | 0) % 4)
                 R((i * 43 + 9) % W, (i * 19 + 3) % 24, 1, 1, "#d8e8ff");
+            /* Occasional shooting star */
+            const shoot = (t / 28) % 260;
+            if (shoot < 36) R(shoot * 6, 6 + shoot * 0.15, 3, 1, "#fff");
             /* Distant pine silhouettes */
             for (let i = 0; i < W; i += 8) {
               const h = 8 + ((i * 7) % 9);
@@ -2379,6 +2405,15 @@
             x.fillRect(W / 2 - 48, 0, 96, HY);
             R(W / 2 - 10, 12, 20, 16, "#fff3b0");
             R(W / 2 - 7, 14, 14, 12, "#fff");
+            /* Circling vulture */
+            {
+              const vx = W / 2 + Math.cos(t / 900) * 78,
+                vy = 6 + Math.sin(t / 700) * 3,
+                flap = ((t / 160) | 0) % 2;
+              R(vx, vy, 2, 1, "#3a2218");
+              R(vx - (flap ? 5 : 2), vy - 1, flap ? 5 : 2, 1, "#3a2218");
+              R(vx + 2, vy - 1, flap ? 5 : 2, 1, "#3a2218");
+            }
             /* Distant pyramids */
             [
               [48, 18],
@@ -2440,6 +2475,17 @@
               const vh = 20 + (idx % 2) * 5;
               for (let r = 0; r < vh; r++) {
                 R(vx - r - 3, HY - vh + r, r * 2 + 6, 1, r < 3 ? "#ff5a1f" : "#2d1216");
+                if (r > 4 && r % 5 === 0) R(vx - 2, HY - vh + r, 3, 1, "#4a1820");
+              }
+              for (let s = 0; s < 3; s++) {
+                const age = (t / 420 + s * 0.85 + idx) % 3;
+                R(
+                  vx - 2 + Math.sin(t / 600 + s + idx) * 4,
+                  HY - vh - 2 - age * 5,
+                  3 + (age | 0),
+                  2,
+                  `rgba(70,36,32,${0.5 - age * 0.13})`,
+                );
               }
             });
           } else {
@@ -2455,6 +2501,7 @@
               R(i, HY - 14, 1, 14, "rgba(79,227,255,0.28)");
             }
             R(0, HY - 8, W, 1, "rgba(181,76,255,0.4)");
+            R(0, (t / 12) % HY, W, 1, "rgba(79,227,255,0.14)");
           }
 
           /* 2. Ground Plane & Atmospheric Horizon Blend (y: 42..H) */
@@ -2467,19 +2514,31 @@
           if (z === 0) {
             for (let i = 0; i < W; i += 4) {
               const py = 128 + Math.sin(i * 0.025) * 14;
-              R(i, py, 6, 16, "rgba(196,158,92,0.22)");
-              R(i, py + 3, 4, 10, "rgba(222,188,120,0.16)");
+              R(i, py, 8, 18, "rgba(168,124,68,0.34)");
+              R(i + 1, py + 3, 4, 12, "rgba(230,198,132,0.28)");
+              if (i % 16 === 0) {
+                R(i, py + 1, 2, 2, "rgba(120,90,50,0.45)");
+                R(i + 5, py + 14, 2, 2, "rgba(120,90,50,0.4)");
+              }
             }
           } else if (z === 1) {
             for (let i = 0; i < W; i += 4) {
               const py = 132 + Math.cos(i * 0.022) * 16;
               R(i, py, 6, 14, "rgba(24,54,32,0.28)");
             }
+            for (let i = 0; i < W; i += 3) {
+              const sy = 176 + Math.sin(i * 0.028) * 8;
+              R(i, sy, 6, 8, "rgba(36,92,120,0.42)");
+              R(i, sy + 2, 3, 2, "rgba(190,235,255,0.28)");
+              if (i % 18 === 0) R(i + 1, sy + 1, 2, 1, "rgba(255,255,255,0.45)");
+            }
           } else if (z === 2) {
             for (let i = 0; i < W; i += 6) {
               const py = 96 + Math.sin(i * 0.02) * 10;
-              R(i, py, 8, 4, "rgba(255,235,180,0.18)");
-              R(i, py + 58, 8, 4, "rgba(170,120,50,0.18)");
+              R(i, py, 8, 3, "rgba(120,78,32,0.28)");
+              R(i, py + 3, 8, 3, "rgba(255,236,190,0.3)");
+              R(i, py + 56, 8, 3, "rgba(120,78,32,0.24)");
+              R(i, py + 59, 8, 2, "rgba(255,228,170,0.18)");
             }
           } else if (z === 3) {
             x.save();
@@ -2492,15 +2551,28 @@
             x.ellipse(W / 2, 134, 86, 26, 0, 0, Math.PI * 2);
             x.fill();
             x.restore();
+            for (let i = 0; i < 9; i++) {
+              const cx = W / 2 - 68 + ((i * 16) % 136),
+                cy = 122 + (i % 4) * 7;
+              R(cx, cy, i % 2 ? 7 : 4, 1, "rgba(70,130,170,0.38)");
+              R(cx + 3, cy, 1, 4, "rgba(70,130,170,0.32)");
+            }
           } else if (z === 4) {
             for (let i = 0; i < W; i += 6) {
               const py = 128 + Math.sin(i * 0.03 + t / 900) * 10;
-              R(i, py, 8, 10, "rgba(255,90,31,0.35)");
-              R(i + 1, py + 2, 6, 4, "rgba(255,209,102,0.3)");
+              R(i, py - 2, 8, 2, "rgba(18,8,10,0.6)");
+              R(i, py, 8, 10, "rgba(255,90,31,0.4)");
+              R(i + 1, py + 2, 6, 4, "rgba(255,209,102,0.38)");
+              R(i, py + 10, 8, 2, "rgba(18,8,10,0.5)");
             }
           } else {
-            for (let i = 0; i < W; i += 24) R(i, HY, 1, H - HY, "rgba(79,227,255,0.08)");
-            for (let j = HY + 24; j < H; j += 24) R(0, j, W, 1, "rgba(181,76,255,0.08)");
+            for (let i = 0; i < W; i += 24) R(i, HY, 1, H - HY, "rgba(79,227,255,0.1)");
+            for (let j = HY + 24; j < H; j += 24) R(0, j, W, 1, "rgba(181,76,255,0.1)");
+            for (let i = 0; i < W; i += 24)
+              for (let j = HY + 24; j < H; j += 24) {
+                const pulse = Math.sin(t / 380 + i * 0.02 + j * 0.03) > 0.55;
+                R(i - 1, j - 1, 3, 3, pulse ? "rgba(255,107,214,0.7)" : "rgba(79,227,255,0.4)");
+              }
           }
           /* Subtle terrain speckles / pebbles */
           const spk = ["rgba(255,255,255,0.08)", "rgba(0,0,0,0.1)", "rgba(255,240,200,0.12)", "rgba(255,255,255,0.22)", "rgba(255,140,60,0.22)", "rgba(79,227,255,0.2)"][z];
@@ -2521,33 +2593,126 @@
           x.fillRect(0, H - 36, W, 36);
           R(0, HY, W, 2, ["#36803b", "#15301f", "#b87430", "#8fb6d4", "#ff5a1f", "#4fe3ff"][z]);
 
-          /* Swaying grass / sand ripples / ice tufts */
-          const dk = ["#2d7a2d", "#1c4f26", "#b8913f", "#a9cde6", "#6b242c", "#2a346e"][z];
-          for (let i = 0; i < 54; i++) {
-            const a = (i * 43 + 11) % W,
-              b = HY + 6 + ((i * 53 + 7) % (H - HY - 10)),
-              s = Math.sin(t / 400 + i) > 0.3 ? 1 : 0;
-            R(a + s, b, 1, 3, dk);
-            R(a - 1, b + 1, 1, 2, dk);
-            R(a + 2, b + 1, 1, 2, dk);
+          /* Biome ground cover */
+          if (z === 0) {
+            for (let i = 0; i < 48; i++) {
+              const a = (i * 47 + 9) % W,
+                b = HY + 8 + ((i * 53 + 5) % (H - HY - 14)),
+                s = Math.sin(t / 400 + i) > 0.3 ? 1 : 0;
+              R(a + s, b, 1, 3, "#2d7a2d");
+              R(a - 1, b + 1, 1, 2, "#3f9a3a");
+              R(a + 2, b + 1, 1, 2, "#2d7a2d");
+              if (i % 6 === 0) R(a, b + 3, 2, 1, "#6fbf4a");
+            }
+          } else if (z === 1) {
+            for (let i = 0; i < 28; i++) {
+              const a = (i * 61 + 7) % W,
+                b = HY + 10 + ((i * 47 + 11) % (H - HY - 18)),
+                s = Math.sin(t / 500 + i) > 0 ? 1 : 0;
+              R(a + s, b, 1, 5, "#1c4f26");
+              R(a - 2, b + 2, 2, 1, "#2f7d3a");
+              R(a + 1, b + 3, 2, 1, "#246b30");
+              R(a, b + 4, 2, 1, "#14381c");
+            }
+          } else if (z === 2) {
+            for (let i = 0; i < 36; i++) {
+              const a = (i * 53 + 4) % W,
+                b = HY + 10 + ((i * 41 + 9) % (H - HY - 16));
+              R(a, b, i % 3 === 0 ? 3 : 2, 1, i % 2 ? "#c4a06a" : "#a88448");
+              if (i % 5 === 0) {
+                R(a, b - 3, 1, 3, "#8a7040");
+                R(a - 2, b - 2, 2, 1, "#b8913f");
+                R(a + 1, b - 1, 2, 1, "#c4a06a");
+              }
+            }
+          } else if (z === 3) {
+            for (let i = 0; i < 40; i++) {
+              const a = (i * 43 + 6) % W,
+                b = HY + 8 + ((i * 37 + 13) % (H - HY - 14));
+              R(a, b, 3, 2, "#fff");
+              R(a + 1, b + 1, 2, 1, "#d5e8f6");
+            }
+          } else if (z === 4) {
+            for (let i = 0; i < 22; i++) {
+              const a = (i * 67 + 8) % W,
+                b = HY + 12 + ((i * 49 + 5) % (H - HY - 20));
+              R(a, b, 5, 3, "#2a1216");
+              R(a + 1, b, 2, 1, "#4a2428");
+              if (i % 3 === 0) R(a + 2, b + 2, 2, 1, "#ff5a1f");
+            }
+          } else {
+            for (let i = 0; i < 18; i++) {
+              const a = 18 + ((i * 20) % (W - 36)),
+                b = HY + 16 + ((i * 29) % (H - HY - 28));
+              R(a, b, 8, 1, "rgba(79,227,255,0.28)");
+              R(a + 3, b - 2, 1, 5, "rgba(255,107,214,0.35)");
+            }
           }
 
           /* 3. Zone Props & Ambient Life */
           if (z === 0) {
             [
-              [18, 60, "#ff8fab"],
+              [18, 78, "#ff8fab"],
               [350, 72, "#fff"],
               [44, 198, "#ffd166"],
-              [332, 206, "#ff8fab"],
+              [332, 206, "#7eb6ff"],
               [28, 128, "#fff"],
               [362, 146, "#ffd166"],
               [192, 220, "#ff8fab"],
+              [300, 96, "#7eb6ff"],
+              [120, 210, "#ff8fab"],
             ].forEach(([a, b, c]) => {
               R(a, b, 4, 4, K);
               R(a + 1, b, 2, 4, c);
               R(a, b + 1, 4, 2, c);
-              R(a + 1, b + 1, 2, 2, "#ffd166");
+              R(a + 1, b + 1, 2, 2, c === "#fff" ? "#ffd166" : "#fff");
             });
+            /* Cottage on the left */
+            shd(22, 78, 16, 5, 0.28);
+            R(6, 52, 32, 18, "#e7d3a4");
+            R(6, 66, 32, 4, "#d2b48a");
+            R(4, 46, 36, 4, "#a33b32");
+            R(8, 42, 28, 4, "#c45042");
+            R(12, 38, 20, 4, "#d46552");
+            R(28, 32, 5, 12, "#6b5344");
+            R(30, 30, 3, 3, "#4a3a30");
+            R(10, 56, 6, 5, "#7ec8e8");
+            R(11, 57, 2, 2, "#fff");
+            R(24, 56, 6, 5, "#ffe08a");
+            R(16, 60, 6, 10, "#5b3a1e");
+            R(18, 64, 1, 2, "#ffd166");
+            for (let s = 0; s < 3; s++) {
+              const age = (t / 360 + s * 0.8) % 2.6;
+              R(29 + Math.sin(t / 500 + s) * 2, 28 - age * 6, 2 + (age | 0), 2, `rgba(255,255,255,${0.55 - age * 0.16})`);
+            }
+            /* Beehive and a bee */
+            R(46, 58, 7, 6, "#e6b422");
+            R(47, 59, 5, 2, "#5b3a1e");
+            R(48, 64, 2, 4, "#6b4423");
+            R(52 + Math.sin(t / 180) * 8, 50 + Math.cos(t / 140) * 4, 2, 1, "#ffd166");
+            /* Split-rail fence, bottom left */
+            for (let fy = 186; fy <= 226; fy += 12) {
+              R(4, fy, 2, 8, "#6b4423");
+              R(4, fy + 2, 24, 2, "#8b5a2b");
+              R(4, fy + 5, 24, 1, "#c4a574");
+            }
+            R(26, 186, 2, 48, "#6b4423");
+            /* Pond */
+            x.save();
+            x.fillStyle = "#2f8fb8";
+            x.beginPath();
+            x.ellipse(328, 214, 30, 12, 0, 0, Math.PI * 2);
+            x.fill();
+            x.fillStyle = "rgba(255,255,255,0.35)";
+            x.beginPath();
+            x.ellipse(322, 210, 12, 4, 0, 0, Math.PI * 2);
+            x.fill();
+            x.restore();
+            R(312, 212, 7, 1, "rgba(255,255,255,0.45)");
+            R(334, 218, 8, 1, "rgba(255,255,255,0.28)");
+            R(338, 208, 6, 3, "#3d9a4a");
+            R(340, 207, 2, 2, "#ff8fab");
+            R(316, 220, 5, 2, "#2f7d3a");
             /* Butterflies */
             for (let i = 0; i < 5; i++) {
               const bx = (40 + i * 75 + Math.sin(t / 700 + i * 2) * 18) % W,
@@ -2562,7 +2727,7 @@
               [362, 212],
               [18, 208],
               [192, 224],
-            ].forEach(([a, b]) => {
+            ].forEach(([a, b], i) => {
               shd(a, b + 12, 13, 5, 0.36);
               R(a - 2, b + 6, 6, 7, K);
               R(a - 1, b + 6, 4, 6, "#7a4a24");
@@ -2571,6 +2736,10 @@
               R(a - 5, b - 10, 12, 5, K);
               R(a - 4, b - 9, 10, 4, "#3fbf5a");
               R(a - 6, b - 4, 4, 3, "#58d672");
+              if (i === 0 && ((t / 700) | 0) % 6 < 5) {
+                R(a - 2, b - 4, 1, 1, "#ffe08a");
+                R(a + 2, b - 4, 1, 1, "#ffe08a");
+              }
             });
             /* Mushrooms */
             [
@@ -2582,6 +2751,27 @@
               R(a, b, 1, 1, "#fff");
               R(a + 3, b + 1, 1, 1, "#fff");
             });
+            /* Fallen log, rocks, and a campfire */
+            shd(318, 204, 16, 4, 0.3);
+            R(300, 196, 32, 6, "#5b3a1e");
+            R(300, 196, 32, 2, "#7a5430");
+            R(328, 194, 4, 8, "#4a3018");
+            R(306, 198, 7, 2, "#3f9f4f");
+            R(318, 197, 5, 2, "#2f7d3a");
+            R(70, 118, 8, 5, "#6b655c");
+            R(72, 117, 4, 2, "#8a8478");
+            R(250, 96, 10, 4, "#5c564e");
+            shd(36, 218, 14, 4, 0.35);
+            R(26, 214, 18, 4, "#5b3a1e");
+            R(28, 212, 14, 3, "#7a4a24");
+            {
+              const fl = ((t / 90) | 0) % 3;
+              R(32, 206 - fl, 4, 6, "#ffd166");
+              R(33, 204 - fl, 2, 4, "#fff6d0");
+              R(30, 208, 3, 3, "#ff5a1f");
+              R(36, 209, 2, 3, "#ff5a1f");
+              R(22, 206, 26, 12, "rgba(255,140,40,0.14)");
+            }
             /* Glowing Fireflies */
             for (let i = 0; i < 9; i++) {
               const fx = (25 + i * 42 + Math.sin(t / 800 + i) * 12) % W,
@@ -2612,6 +2802,46 @@
                 R(a - 4, b, 6, 2, "#c8b08a");
               }
             });
+            /* Oasis and palms */
+            x.save();
+            x.fillStyle = "#2a9bb5";
+            x.beginPath();
+            x.ellipse(46, 168, 22, 8, 0, 0, Math.PI * 2);
+            x.fill();
+            x.fillStyle = "rgba(255,255,255,0.3)";
+            x.beginPath();
+            x.ellipse(42, 166, 8, 3, 0, 0, Math.PI * 2);
+            x.fill();
+            x.restore();
+            [
+              [30, 150],
+              [54, 156],
+            ].forEach(([a, b]) => {
+              R(a, b, 3, 20, "#6b4423");
+              R(a - 8, b, 8, 2, "#2f9a45");
+              R(a + 3, b + 1, 8, 2, "#2f9a45");
+              R(a - 5, b - 3, 6, 3, "#3fbf5a");
+              R(a + 1, b - 2, 6, 2, "#3fbf5a");
+              R(a - 1, b + 6, 2, 2, "#c47d34");
+            });
+            /* Sandstone arch */
+            R(338, 86, 6, 26, "#e6c98a");
+            R(360, 92, 6, 20, "#d4b072");
+            R(336, 82, 32, 5, "#f3ddb0");
+            R(344, 90, 10, 8, "#b8925a");
+            /* Bones and a rolling tumbleweed */
+            R(292, 222, 7, 5, "#f4efe4");
+            R(293, 223, 1, 1, "#2a2018");
+            R(296, 223, 1, 1, "#2a2018");
+            R(286, 226, 4, 1, "#e6dcc8");
+            R(300, 226, 4, 1, "#e6dcc8");
+            {
+              const tx = ((t / 22) % (W + 24)) - 12,
+                ty = 204 + Math.sin(t / 180) * 2;
+              R(tx, ty, 7, 5, "#c4a574");
+              R(tx + 1, ty - 2, 4, 2, "#a08050");
+              R(tx - 1, ty + 3, 4, 2, "#8b6914");
+            }
           } else if (z === 3) {
             [
               [22, 62],
@@ -2632,6 +2862,35 @@
                 R(a - 5, b, 12, 7, "#fff");
                 R(a - 4, b + 5, 10, 2, "#bcd9ef");
               }
+            });
+            /* Cabin with a warm window */
+            shd(24, 176, 16, 5, 0.28);
+            R(8, 152, 30, 18, "#7a3e32");
+            R(6, 146, 34, 6, "#f7fbff");
+            R(10, 142, 26, 5, "#fff");
+            R(30, 134, 5, 14, "#5b3a1e");
+            R(14, 158, 7, 6, Math.sin(t / 280) > 0 ? "#ffe08a" : "#ffd166");
+            R(22, 160, 6, 10, "#3a2418");
+            for (let s = 0; s < 3; s++) {
+              const age = (t / 340 + s) % 2.8;
+              R(31 + Math.sin(t / 480 + s) * 2, 130 - age * 5, 2 + (age | 0), 2, `rgba(230,236,244,${0.6 - age * 0.16})`);
+            }
+            /* Snowman */
+            shd(356, 186, 8, 3, 0.25);
+            R(350, 174, 12, 8, "#fff");
+            R(352, 166, 8, 8, "#fff");
+            R(354, 168, 1, 1, "#2a2018");
+            R(357, 168, 1, 1, "#2a2018");
+            R(356, 170, 3, 1, "#ff5a1f");
+            R(351, 176, 10, 2, "#c0392b");
+            /* Ice shards */
+            [
+              [78, 210],
+              [300, 206],
+            ].forEach(([a, b]) => {
+              R(a, b, 2, 10, "#e7f6ff");
+              R(a - 3, b + 3, 2, 7, "#c5e4f8");
+              R(a + 3, b + 4, 2, 6, "#fff");
             });
             for (let i = 0; i < 54; i++)
               R(
@@ -2654,6 +2913,23 @@
                 ey = H - ((i * 29 + t / 24) % H);
               R(ex, ey, 2, 2, i % 2 ? "#ffd166" : "#ff5a1f");
             }
+            /* Lava bubbles and obsidian lips */
+            for (let i = 0; i < 7; i++) {
+              const bx = (i * 52 + 24 + Math.sin(t / 280 + i) * 8) % W,
+                by = 146 + (i % 4) * 18,
+                bob = ((t / 110 + i) | 0) % 2;
+              R(bx, by - bob, 4, 2, "#ffd166");
+              R(bx + 1, by + 2, 2, 1, "#fff");
+            }
+            [
+              [96, 138],
+              [210, 158],
+              [300, 146],
+            ].forEach(([a, b]) => {
+              R(a, b, 18, 5, "#241014");
+              R(a + 2, b, 8, 2, "#4a2428");
+              R(a + 8, b + 3, 4, 1, "#ff5a1f");
+            });
           } else {
             /* Neon Void Pillars & digital motes */
             [[24, 64], [356, 68], [26, 204], [356, 206]].forEach(([a, b]) => {
@@ -2666,6 +2942,19 @@
               const cx = (i * 53 + t / 30) % W,
                 cy = HY + ((i * 37) % (H - HY));
               R(cx, cy, 2, 1, i % 2 ? "#4fe3ff" : "#ff6bd6");
+            }
+            /* Neon gate and floor pads */
+            R(156, 56, 4, 30, "#12182f");
+            R(220, 56, 4, 30, "#12182f");
+            R(156, 52, 68, 4, "#4fe3ff");
+            R(160, 56, 60, 2, "rgba(79,227,255,0.4)");
+            R(186, 48, 8, 4, "#ff6bd6");
+            for (let i = 0; i < 4; i++) {
+              const on = ((t / 240 + i) | 0) % 3 === 0,
+                px = 78 + i * 62;
+              R(px, 176, 16, 8, on ? "rgba(255,107,214,0.45)" : "rgba(79,227,255,0.18)");
+              R(px + 2, 178, 12, 2, on ? "#ff6bd6" : "#4fe3ff");
+              R(px + 6, 174, 4, 2, on ? "#fff" : "#9af6ff");
             }
           }
           /* Ambient drifting pollen / dust / spores across all biomes */

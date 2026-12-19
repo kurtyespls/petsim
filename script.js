@@ -5,6 +5,17 @@
     H = 240,
     KEY = "pixelpetsim_v1",
     rmq = matchMedia("(prefers-reduced-motion: reduce)");
+  /* Motion: "full" = game animations always play (default); "auto" = follow the device's reduce-motion setting */
+  const MOT_KEY = "critterforge_motion";
+  let mot = "full";
+  try {
+    mot = localStorage.getItem(MOT_KEY) === "auto" ? "auto" : "full";
+  } catch (e) {}
+  const reduced = () => rmq.matches && mot !== "full";
+  const applyMotion = () =>
+    document.documentElement.classList.toggle("rm", reduced());
+  applyMotion();
+  (rmq.addEventListener ? rmq.addEventListener("change", applyMotion) : rmq.addListener(applyMotion));
   let W = 384,
     S = 3; /* render supersampling: canvas pixels per game pixel */
   const PET_SCALE = 1.7,
@@ -1918,7 +1929,7 @@
     }
   };
   const flash = (r) => {
-    if (rmq.matches) return;
+    if (reduced()) return;
     const f = $("#fx");
     f.style.setProperty("--lr", LR[r] || LR[3]);
     f.className = "";
@@ -1926,7 +1937,7 @@
     f.className = "go";
   };
   const burst = (r, n) => {
-    if (rmq.matches) return;
+    if (reduced()) return;
     const w = document.createElement("div"),
       cols = [
         RC[r],
@@ -4942,7 +4953,7 @@
   ];
   function travelFx(i) {
     trav = 1;
-    const calm = rmq.matches,
+    const calm = reduced(),
       el = document.createElement("div");
     el.id = "wt";
     el.className = calm ? "calm" : "";
@@ -5871,7 +5882,7 @@
     const mr = Math.max(...res.map((p) => p.r)),
       lg = mr >= 3,
       ec = lg ? RC[mr] : EGC[t][1],
-      wait = lg && !rmq.matches ? 2450 : 1350;
+      wait = lg && !reduced() ? 2450 : 1350;
     clearTm();
     stopRiser();
     ov.className = lg ? "lgb" : "";
@@ -7270,20 +7281,47 @@
     requestAnimationFrame(frame);
     setTimeout(finish, 4800); /* safety net */
   };
+  const smMotLabel = () => {
+    const b = $("#sm-mot");
+    if (!b) return;
+    b.textContent = mot === "full" ? "FULL" : "DEVICE";
+    b.classList.toggle("is-on", mot === "full");
+    const d = $("#sm-mot-d");
+    if (d)
+      d.textContent =
+        mot === "full"
+          ? "Game animations always play."
+          : "Follows your phone's reduce-motion setting.";
+  };
+  smMotLabel();
   smPlay.onclick = () => {
     if (smLaunching) return;
     beep(660, 0.08, "triangle", 0.04);
     menuOpen = false;
     if (!hadSave && !tutDone())
       smTutNext = true; /* first-time players get the tutorial */
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      startEl.classList.add("hide");
-      if (smTutNext) {
-        smTutNext = false;
-        setTimeout(tutStart, 200);
-      }
+    /* instant tactile feedback before anything else (works with every motion setting) */
+    smPlay.classList.remove("pressed");
+    void smPlay.offsetWidth;
+    smPlay.classList.add("pressed");
+    if (reduced()) {
+      /* calm launch: short fade instead of the warp/flash cinematic */
+      smLaunching = true;
+      startEl.style.transition = "opacity 0.25s ease";
+      startEl.style.opacity = "0";
+      setTimeout(() => {
+        startEl.classList.add("hide");
+        startEl.style.transition = startEl.style.opacity = "";
+        smLaunching = false;
+        smPlay.classList.remove("pressed");
+        if (smTutNext) {
+          smTutNext = false;
+          setTimeout(tutStart, 200);
+        }
+      }, 260);
       return;
     }
+    setTimeout(() => smPlay.classList.remove("pressed"), 300);
     smLaunch();
   };
   smNew.onclick = () => resetDlg.showModal();
@@ -7292,7 +7330,15 @@
   $("#sm-set").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.id === "sm-snd") settingsAct("s-snd");
+    if (b.id === "sm-mot") {
+      mot = mot === "full" ? "auto" : "full";
+      try {
+        localStorage.setItem(MOT_KEY, mot);
+      } catch (e) {}
+      applyMotion();
+      smMotLabel();
+      return;
+    } else if (b.id === "sm-snd") settingsAct("s-snd");
     else if (b.id === "sm-fps") settingsAct("s-fps");
     else if (b.id === "sm-fs") {
       toggleFs();

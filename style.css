@@ -321,7 +321,7 @@ canvas.eg {
   height: 56px;
   filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.65));
 }
-@media (prefers-reduced-motion: no-preference) {
+@media all {
   .rays3d {
     animation: spin3d 5s linear infinite;
   }
@@ -532,7 +532,7 @@ body {
   text-shadow:
     2px 2px 0 #b3541e,
     4px 4px 0 #1a1226;
-  @media (prefers-reduced-motion: no-preference) {
+  @media all {
     animation: bob 2s ease-in-out infinite;
   }
 }
@@ -611,9 +611,11 @@ button {
     filter 0.12s ease,
     box-shadow 0.12s ease;
 }
-button:hover:not(:disabled) {
-  filter: brightness(1.16);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    filter: brightness(1.16);
+    transform: translateY(-1px);
+  }
 }
 button:active:not(:disabled) {
   transform: translateY(2px);
@@ -738,7 +740,7 @@ dialog .acts {
 .pc.r3 {
   border-color: #ffb400;
   box-shadow: 0 0 12px #ffb400;
-  @media (prefers-reduced-motion: no-preference) {
+  @media all {
     animation: rb 1.5s linear infinite;
   }
 }
@@ -751,7 +753,7 @@ dialog .acts {
   border-color: #4fe3ff;
   box-shadow: 0 0 16px #4fe3ff;
   background: linear-gradient(180deg, #102a3d, #1c1c38);
-  @media (prefers-reduced-motion: no-preference) {
+  @media all {
     animation: rb 0.9s linear infinite;
   }
 }
@@ -786,7 +788,7 @@ canvas.eg {
 .res .pc.r3,
 .res .pc.r4,
 .res .pc.r5 {
-  @media (prefers-reduced-motion: no-preference) {
+  @media all {
     animation:
       cardFlip3d 0.52s cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards,
       rb 1.3s linear infinite;
@@ -805,7 +807,7 @@ canvas.eg {
   top: 50%;
   margin: -125vmax 0 0 -125vmax;
   background: repeating-conic-gradient(#ffffff14 0 8deg, #0000 8deg 16deg);
-  @media (prefers-reduced-motion: no-preference) {
+  @media all {
     animation: spin 20s linear infinite;
   }
   pointer-events: none;
@@ -1279,7 +1281,7 @@ body {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+@media all {
   #fx.go {
     animation: flsh 1s ease-out forwards;
   }
@@ -1400,7 +1402,7 @@ button.bkc {
       0 0 14px rgba(255, 226, 122, 0.95);
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+@media all {
   .tabs button.bk-ready,
   button.bkc {
     animation: bkp 1s ease-in-out infinite;
@@ -2162,16 +2164,12 @@ html.pn-open #panel {
 #panel button[data-cost]:disabled b {
   color: #ff9a9a;
 }
-@media (prefers-reduced-motion: reduce) {
-  #panel button[data-cost]:not(:disabled),
-  .hero canvas.eg,
-  html.pn-open #panel {
-    animation: none;
-  }
-  #panel .fb,
-  .tabs button.bk-ready::before {
-    animation: none;
-  }
+html.rm #panel button[data-cost]:not(:disabled),
+html.rm .hero canvas.eg,
+html.rm.pn-open #panel,
+html.rm #panel .fb,
+html.rm .tabs button.bk-ready::before {
+  animation: none;
 }
 
 /* ---------- Generic cards (.row) ---------- */
@@ -4186,7 +4184,7 @@ html[data-q="3"] .sm-fx {
     display: none;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+@media all {
   .sm-rays {
     animation: spin 40s linear infinite;
   }
@@ -4792,7 +4790,7 @@ html.sm-entering body {
     0 0 36px rgba(255, 209, 102, 0.55);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media all {
   #tut .tut-ring {
     animation: tutPulse 0.9s ease-in-out infinite alternate;
   }
@@ -5239,7 +5237,7 @@ html.sm-entering body {
 #panel .bkfoot.on b {
   color: #8be37a;
 }
-@media (prefers-reduced-motion: no-preference) {
+@media all {
   #panel .bkcard.rd {
     animation: bkGlow 1.2s ease-in-out infinite alternate;
   }
@@ -5269,4 +5267,85 @@ html.sm-entering body {
   }
 }
 @media (max-width: 520px), (max-height: 460px) {
+}
+
+/* ===== Motion control: html.rm = reduced motion (device setting "auto" + OS asks for less) ===== */
+html.rm *,
+html.rm *::before,
+html.rm *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* ===== PLAY button: tactile press feedback on touch + mouse ===== */
+.sm-box .sm-main {
+  transition:
+    transform 0.08s ease,
+    filter 0.12s ease;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sm-box .sm-main:active:not(:disabled) {
+  animation: none;
+  transform: translateY(4px) scale(0.96);
+  filter: brightness(1.2);
+  box-shadow:
+    inset -3px -3px 0 #1f6b2a,
+    inset 3px 3px 0 #d6ffb8,
+    0 1px 0 #0c3a14,
+    0 0 34px #8dff7acc !important;
+}
+.sm-box .sm-main.pressed {
+  animation: smPress 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes smPress {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: translateY(4px) scale(0.94);
+    filter: brightness(1.3);
+  }
+  100% {
+    transform: scale(1.04);
+  }
+}
+
+/* ===== Start screen responsiveness: dvh, safe areas, scroll on tiny/landscape phones ===== */
+#start {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-top: max(10px, env(safe-area-inset-top));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.sm-box {
+  max-width: 100%;
+}
+.sm-tag {
+  max-width: 46vw;
+}
+@media (max-width: 360px) {
+  .sm-box button {
+    font-size: 9px;
+  }
+  .sm-main {
+    font-size: 13px !important;
+  }
+  .sm-srow {
+    font-size: 8px;
+  }
+}
+@media (min-width: 900px) and (min-height: 700px) {
+  .sm-box {
+    width: min(460px, 100%);
+  }
 }

@@ -4162,7 +4162,7 @@
             ZG2 = "#4f8c36",
             ZG3 = "#a6e87f",
             ZB = "#e6e0c8";
-          /* legs */
+          /* paa */
           R(X - 5, Y + 4, 4, 4, K);
           R(X + 1, Y + 4, 4, 4, K);
           R(X - 4, Y + 4 + st, 3, 3 - st, "#2b3540");
@@ -4191,7 +4191,7 @@
           R(X + 8, Y - 3 - ay, 2, 3, ZG3);
           R(X - 9, Y - 4 + ay, 1, 1, ZB);
           R(X + 8, Y - 4 - ay, 1, 1, ZB);
-          /* head */
+          /* sa may ulo */
           R(X - 7, Y - 12, 14, 11, K);
           R(X - 6, Y - 11, 12, 9, ZG1);
           R(X - 5, Y - 11, 9, 1, ZG3);
@@ -5445,6 +5445,8 @@
     g.fillStyle = vg;
     g.fillRect(0, 0, Wd, Hd);
   }
+  let bkCol = null,
+    bkFilt = 0; /* Pet Book: folded zones + "missing only" filter */
   function render() {
     let h = "";
     const ps = panel.scrollTop,
@@ -5519,9 +5521,7 @@
       if (!fmode)
         h += `<div class="acts dock"><button data-a="best">EQUIP BEST</button><button data-a="sellall"${sellable().length ? "" : " disabled"}>SELL ALL PETS</button><button data-a="auto">AUTO-EQUIP: ${G.auto ? "ON" : "OFF"}</button></div>`;
     } else if (tab === "book") {
-      const have = G.dx.length,
-        tot = SPD.length,
-        cl = G.bk.filter(Boolean).length,
+      const cl = G.bk.filter(Boolean).length,
         ZCOL = [
           "#6fd16a",
           "#3fbf7a",
@@ -5533,32 +5533,49 @@
           "#29c7e6",
           "#ffd166",
           "#ff6bd6",
-        ];
+        ],
+        allCl = G.bk.every(Boolean);
+      if (!bkCol)
+        bkCol = new Set(ZN.map((_, z) => z).filter((z) => !G.uz[z] || G.bk[z]));
       h +=
-        `<div class="bkh"><div class="bkt"><b>PET BOOK</b><span>${have}/${tot} FOUND</span></div>` +
-        `<div class="bkbar"><i style="width:${(have / tot) * 100}%"></i></div>` +
-        `<div class="bkchips"><span>&#128214; ${cl}/${ZN.length} ZONES CLAIMED</span><span>&#128176; COINS x${bkM().toFixed(2)}</span><span>&#11088; ${Math.round((have / tot) * 100)}% DONE</span></div>` +
-        `<small>Finish a zone for coins + a permanent +5% coin bonus.</small></div><div class="bk">`;
+        `<div class="bktools"><button class="bkf${bkFilt ? "" : " on"}" data-a="bkf" data-v="0">ALL</button>` +
+        `<button class="bkf${bkFilt ? " on" : ""}" data-a="bkf" data-v="1">MISSING</button>` +
+        `<span class="bksp"></span><button class="bkf" data-a="bka" data-v="o">OPEN ALL</button>` +
+        `<button class="bkf" data-a="bka" data-v="c">FOLD ALL</button></div><div class="bk">`;
+      let shown = 0;
       ZN.forEach((n, z) => {
-        const got = EPET[z].filter((s) => G.dx.includes(s)).length,
-          done = got === EPET[z].length,
-          lockd = !G.uz[z];
+        const total = EPET[z].length,
+          got = EPET[z].filter((s) => G.dx.includes(s)).length,
+          done = got === total,
+          lockd = !G.uz[z],
+          claimed = !!G.bk[z],
+          ready = done && !claimed,
+          fold = bkCol.has(z);
+        if (bkFilt && done) return;
+        shown++;
+        const cells = EPET[z]
+          .map((s, r) => ({ s, r, k: G.dx.includes(s) }))
+          .filter((c) => !bkFilt || !c.k);
         h +=
-          `<div class="bkzone${lockd ? " lk" : ""}${G.bk[z] ? " cl" : ""}${done && !G.bk[z] ? " rd" : ""}" style="--zc:${ZCOL[z]}">` +
-          `<div class="bkzh"><div class="bkzn"><b>${n}</b>${lockd ? "<em>LOCKED</em>" : ""}<small>Reward $${fmt(EP[z] * 40)} + 5% coins</small></div>` +
-          `<div class="bkzs">${G.bk[z] ? '<span class="bkok">&#10003; CLAIMED</span>' : done ? `<button class="bkc" data-a="bk" data-v="${z}">CLAIM</button>` : `<span class="bkct">${got}/${EPET[z].length}</span>`}</div></div>` +
-          `<div class="bkbar sm"><i style="width:${(got / EPET[z].length) * 100}%"></i></div>` +
-          '<div class="grid" style="grid-template-columns:repeat(3,1fr);max-height:none;margin-top:6px">' +
-          EPET[z]
-            .map((s, r) => {
-              const k = G.dx.includes(s),
-                own = G.pets.filter((q) => q.s === s).length;
-              return `<div class="pc r${r}${k ? "" : " lock"}" style="border-color:${k ? RC[r] : "#3a3a5a"}">${k ? "" : '<span class="q">?</span>'}${pcv({ s, r })}<div style="color:${k ? RC[r] : "#6a6a8a"}">${RN[r]}</div>${k ? SPD[s][0] : "???"}<div style="opacity:.7;margin-top:2px">${k ? (own ? "OWN x" + own : "SEEN") : "NOT FOUND"}</div></div>`;
+          `<section class="bkcard${lockd ? " lk" : ""}${claimed ? " cl" : ""}${ready ? " rd" : ""}${fold ? " fold" : ""}" style="--zc:${ZCOL[z]}">` +
+          `<div class="bkzh" data-a="bkt" data-v="${z}"><div class="bkn">${String(z + 1).padStart(2, "0")}</div>` +
+          `<div class="bkzn"><b>${n}</b><small>${lockd ? "&#128274; LOCKED WORLD" : `REWARD $${fmt(EP[z] * 40)} + 5% COINS`}</small></div>` +
+          `<div class="bkzs">${claimed ? '<span class="bkpill ok">&#10003; CLAIMED</span>' : ready ? `<button class="bkc" data-a="bk" data-v="${z}">CLAIM</button>` : `<span class="bkpill">${got}/${total}</span>`}</div>` +
+          `<button class="bkchev" data-a="bkt" data-v="${z}" aria-label="${fold ? "Expand" : "Collapse"} ${n}" aria-expanded="${fold ? "false" : "true"}"></button></div>` +
+          `<div class="bkprog"><div class="bkbar sm"><i style="width:${(got / total) * 100}%"></i></div>` +
+          `<div class="bkdots">${EPET[z].map((s, r) => `<i class="${G.dx.includes(s) ? "on" : ""}" style="--rc:${RC[r]}"></i>`).join("")}</div></div>` +
+          `<div class="bkbody"><div class="bkgrid">` +
+          cells
+            .map(({ s, r, k }) => {
+              const own = G.pets.filter((q) => q.s === s).length;
+              return `<div class="bkp r${r}${k ? " got" : " lock"}" style="--rc:${RC[r]}"><div class="bkrb">${RN[r]}</div><div class="bkpv">${k ? "" : '<span class="q">?</span>'}${pcv({ s, r })}</div><div class="bkpn">${k ? SPD[s][0] : "???"}</div><div class="bkps${k && own ? " own" : ""}">${k ? (own ? "OWN x" + own : "SEEN") : "NOT FOUND"}</div></div>`;
             })
             .join("") +
-          "</div></div>";
+          `</div></div></section>`;
       });
-      h += `<div class="bkd">ALL ${ZN.length} ZONES COMPLETE: ${G.bk.every(Boolean) ? '<span style="color:#8be37a">+20% COINS ACTIVE</span>' : "+20% COINS EXTRA"} (${G.bk.filter(Boolean).length}/${ZN.length} CLAIMED)</div></div>`;
+      if (bkFilt && !shown)
+        h += `<div class="bkempty">NOTHING MISSING!<br>YOU HAVE EVERY PET</div>`;
+      h += `<div class="bkfoot${allCl ? " on" : ""}"><b>${allCl ? "COMPLETIONIST BONUS ACTIVE" : "COMPLETIONIST BONUS"}</b><span>${allCl ? "+20% COINS" : `Claim all ${ZN.length} zones for +20% coins (${cl}/${ZN.length})`}</span></div></div>`;
     } else if (tab === "up") {
       h += '<div class="wgrid">';
       let hm = "";
@@ -5991,6 +6008,15 @@
     } else if (a === "sortdir") {
       G.sd = G.sd ? 0 : 1;
       rs = 1;
+    } else if (a === "bkt") {
+      const zi = +v;
+      if (!bkCol) bkCol = new Set();
+      if (bkCol.has(zi)) bkCol.delete(zi);
+      else bkCol.add(zi);
+    } else if (a === "bkf") {
+      bkFilt = +v ? 1 : 0;
+    } else if (a === "bka") {
+      bkCol = v === "c" ? new Set(ZN.map((_, i) => i)) : new Set();
     } else if (a === "eq") {
       const id = +v;
       if (G.eq.includes(id)) G.eq = G.eq.filter((i) => i !== id);
@@ -6497,10 +6523,768 @@
     smSync();
     (set ? $("#sm-back") : $("#sm-open-set")).focus({ preventScroll: true });
   };
+  /* ===== Interactive tutorial =====
+     Spotlight coach: dims everything except the thing to press, moves on when the
+     player does it, always skippable. First-time players get it
+     automatically after PLAY; the "?" button and HOW TO PLAY replay it. */
+  const TUT_KEY = "cf_tut";
+  const tutDone = () => {
+    try {
+      return localStorage.getItem(TUT_KEY) === "1";
+    } catch (e) {
+      return false;
+    }
+  };
+  const TUT_UI = {
+    next: "NEXT",
+    start: "START",
+    go: "LET'S PLAY!",
+    skipStep: "SKIP STEP",
+    skipAll: "SKIP TUTORIAL",
+    taps: "TAPS",
+    step: "STEP",
+    welcome: "WELCOME",
+    done: "ALL SET",
+    hintTap: "TAP THE FIELD",
+    hintClick: "PRESS THE GLOWING BUTTON",
+    gift: "Here's a free {n} to get you started! ",
+  };
+  const TUT_STEPS = [
+    {
+      k: "info",
+      ico: "\u{1F44B}",
+      t: [
+        "WELCOME!",
+        "Learn the basics in under a minute. It's quick, promise!",
+      ],
+    },
+    {
+      k: "tap",
+      need: 5,
+      ico: "\u{1F446}",
+      t: [
+        "TAP THE MONSTERS",
+        "Tap anywhere on the field to hit monsters and earn coins. Your pet fights on its own too!",
+      ],
+    },
+    {
+      k: "click",
+      target: '.tabs [data-tab="eggs"]',
+      gift: true,
+      ico: "\u{1F95A}",
+      t: ["GET A NEW PET", "{gift}Tap EGGS to open the egg shop."],
+    },
+    {
+      k: "hatch",
+      target: '#panel [data-a="hatch"]',
+      tab: "eggs",
+      ico: "\u{1F423}",
+      t: [
+        "HATCH AN EGG",
+        "Tap HATCH x1 to crack an egg. Rarer pets hit harder!",
+      ],
+    },
+    {
+      k: "click",
+      target: '.tabs [data-tab="pets"]',
+      ico: "\u{1F43E}",
+      t: ["OPEN YOUR PETS", "Tap PETS to see every pet you own."],
+    },
+    {
+      k: "click",
+      target: '#panel [data-a="best"]',
+      tab: "pets",
+      ico: "\u2694\uFE0F",
+      t: [
+        "EQUIP YOUR PETS",
+        "Only equipped pets fight. Tap EQUIP BEST to send in your strongest!",
+      ],
+    },
+    {
+      k: "click",
+      target: '.tabs [data-tab="up"]',
+      ico: "\u{1F4C8}",
+      t: [
+        "BUY UPGRADES",
+        "Tap UPGRADE. Spend coins on more pet slots, coin bonus, luck and more.",
+      ],
+    },
+    {
+      k: "click",
+      target: '.tabs [data-tab="world"]',
+      ico: "\u{1F30D}",
+      t: [
+        "EXPLORE WORLDS",
+        "Tap WORLDS. New worlds have tougher monsters and better eggs.",
+      ],
+    },
+    {
+      k: "info",
+      last: true,
+      ico: "\u{1F3C6}",
+      t: [
+        "YOU'RE READY!",
+        "Tip: get 3 of the same pet and FUSE them into a higher rarity. Fill the BOOK for bonuses. Tap ? anytime to replay this.",
+      ],
+    },
+  ];
+  let tutRoot = null,
+    tutEl = {},
+    tutI = 0,
+    tutFirst = false,
+    tutTaps = 0,
+    tutPets0 = 0,
+    tutHold = false,
+    tutRaf = 0,
+    tutKeyLast = "",
+    tutScrolled = null;
+  let smTutNext = false; /* run the tutorial once the PLAY transition ends */
+  const tutPanelVisible = () => {
+    const p = $("#panel");
+    return (
+      p.offsetWidth > 0 &&
+      getComputedStyle(p).visibility !== "hidden" &&
+      de.classList.contains("pn-open")
+    );
+  };
+  const tutEnsureTab = (name) => {
+    if (tab === name && tutPanelVisible()) return;
+    const b = document.querySelector(`.tabs [data-tab="${name}"]`);
+    if (b) b.click();
+  };
+  const tutPaint = () => {
+    const s = TUT_STEPS[tutI],
+      u = TUT_UI,
+      tx = s.t,
+      info = s.k === "info",
+      n = TUT_STEPS.length;
+    tutEl.title.textContent = tx[0];
+    const body = tx[1].replace(
+      "{gift}",
+      tutFirst ? u.gift.replace("{n}", "$" + fmt(eggC(0))) : "",
+    );
+    /* word-by-word reveal; every word is in the DOM from the start so the card height never jumps */
+    tutEl.body.innerHTML = body
+      .split(" ")
+      .map(
+        (w, j) =>
+          `<span class="w" style="--i:${j}">${w.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`,
+      )
+      .join(" ");
+    tutEl.ico.textContent = s.ico || "\u2728";
+    tutEl.step.textContent =
+      tutI === 0 ? u.welcome : s.last ? u.done : `${u.step} ${tutI}/${n - 2}`;
+    tutEl.fill.style.width = Math.round((tutI / (n - 1)) * 100) + "%";
+    tutEl.dots.innerHTML = TUT_STEPS.map(
+      (_, j) => `<i class="${j < tutI ? "d" : j === tutI ? "c" : ""}"></i>`,
+    ).join("");
+    tutEl.hint.textContent =
+      s.k === "tap" ? u.hintTap : s.k === "info" ? "" : u.hintClick;
+    tutEl.hint.hidden = !tutEl.hint.textContent;
+    tutEl.card.classList.toggle("info", info);
+    tutEl.card.classList.toggle("last", !!s.last);
+    tutEl.all.textContent = u.skipAll;
+    tutEl.all.hidden = !!s.last;
+    tutEl.next.textContent = info
+      ? s.last
+        ? u.go
+        : tutI === 0
+          ? u.start
+          : u.next
+      : u.skipStep;
+    tutEl.next.className = "tut-next" + (info ? " pri" : "");
+    tutEl.prog.hidden = s.k !== "tap";
+    tutTapUI();
+    tutEl.in.classList.remove("pop");
+    void tutEl.in.offsetWidth;
+    tutEl.in.classList.add("pop");
+    tutKeyLast = "";
+  };
+  const tutTapUI = () => {
+    const s = TUT_STEPS[tutI];
+    if (s.k !== "tap") return;
+    let p = "";
+    for (let j = 0; j < s.need; j++)
+      p += `<i class="${j < tutTaps ? "on" : ""}"></i>`;
+    tutEl.prog.innerHTML = `<span class="fing">&#128070;</span><span class="cnt">${TUT_UI.taps} ${Math.min(tutTaps, s.need)}/${s.need}</span><b>${p}</b>`;
+  };
+  const tutGo = (i) => {
+    tutI = i;
+    tutHold = false;
+    tutTaps = 0;
+    tutPets0 = G.pets.length;
+    tutScrolled = null;
+    const s = TUT_STEPS[i];
+    if (s.k === "tap" || s.last) closePanel();
+    if (s.tab) tutEnsureTab(s.tab);
+    if (s.gift && tutFirst && G.coins < eggC(0)) {
+      G.coins = eggC(0);
+      save();
+    }
+    tutPaint();
+  };
+  const tutEnd = (finished) => {
+    if (!tutRoot) return;
+    cancelAnimationFrame(tutRaf);
+    tutRoot.remove();
+    tutRoot = null;
+    document.removeEventListener("click", tutDoc, true);
+    document.removeEventListener("keydown", tutKey, true);
+    cv.removeEventListener("pointerdown", tutTap);
+    try {
+      localStorage.setItem(TUT_KEY, "1");
+    } catch (e) {}
+    closePanel();
+    if (finished) {
+      beep(523, 0.12, "triangle", 0.045);
+      setTimeout(() => beep(659, 0.12, "triangle", 0.045), 100);
+      setTimeout(() => beep(784, 0.25, "triangle", 0.045), 200);
+    }
+  };
+  const tutNext = () => {
+    beep(880, 0.07, "triangle", 0.035);
+    if (TUT_STEPS[tutI].last) tutEnd(true);
+    else tutGo(tutI + 1);
+  };
+  const tutAdvanceSoon = (ms) => {
+    if (tutHold) return;
+    tutHold = true;
+    const at = tutI;
+    setTimeout(() => {
+      if (tutRoot && tutI === at) tutNext();
+    }, ms);
+  };
+  function tutDoc(e) {
+    const s = TUT_STEPS[tutI];
+    if (s && s.k === "click" && e.target.closest && e.target.closest(s.target))
+      tutAdvanceSoon(160);
+  }
+  function tutKey(e) {
+    const s = TUT_STEPS[tutI];
+    if (!s) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      tutEnd(false);
+    } else if ((e.key === "Enter" || e.key === " ") && s.k === "info") {
+      e.preventDefault();
+      e.stopPropagation();
+      tutNext();
+    }
+  }
+  function tutTap(e) {
+    const s = TUT_STEPS[tutI];
+    if (!s || s.k !== "tap" || tutHold) return;
+    tutTaps++;
+    tutTapUI();
+    if (e && tutRoot) {
+      const rp = document.createElement("i");
+      rp.className = "tut-rip";
+      rp.style.left = e.clientX + "px";
+      rp.style.top = e.clientY + "px";
+      tutRoot.appendChild(rp);
+      setTimeout(() => rp.remove(), 600);
+    }
+    beep(520 + tutTaps * 90, 0.05, "triangle", 0.03);
+    if (tutTaps >= s.need) tutAdvanceSoon(450);
+  }
+  const tutLayout = (r, free) => {
+    const vw = innerWidth,
+      vh = innerHeight,
+      P = 6,
+      blk = tutEl.blk,
+      card = tutEl.card;
+    const set = (el, x, y, w, h) => {
+      const st = el.style;
+      if (w <= 0 || h <= 0) {
+        st.display = "none";
+        return;
+      }
+      st.display = "block";
+      st.left = x + "px";
+      st.top = y + "px";
+      st.width = w + "px";
+      st.height = h + "px";
+    };
+    tutEl.ring.style.display = "none";
+    tutEl.arrow.style.display = "none";
+    if (free) blk.forEach((b) => (b.style.display = "none"));
+    else if (!r) {
+      set(blk[0], 0, 0, vw, vh);
+      for (let j = 1; j < 4; j++) blk[j].style.display = "none";
+    } else {
+      const x = Math.max(0, r.left - P),
+        y = Math.max(0, r.top - P),
+        x2 = Math.min(vw, r.right + P),
+        y2 = Math.min(vh, r.bottom + P);
+      set(blk[0], 0, 0, vw, y);
+      set(blk[1], 0, y2, vw, vh - y2);
+      set(blk[2], 0, y, x, y2 - y);
+      set(blk[3], x2, y, vw - x2, y2 - y);
+      set(tutEl.ring, x, y, x2 - x, y2 - y);
+      const ar = tutEl.arrow,
+        down = y2 + 44 > vh;
+      ar.style.display = "block";
+      ar.textContent = down ? "\u{1F447}" : "\u{1F446}";
+      ar.className = "tut-arrow" + (down ? " dn" : "");
+      ar.style.left = Math.round((x + x2) / 2) + "px";
+      ar.style.top = (down ? Math.max(0, y - 34) : y2 + 2) + "px";
+    }
+    const cw = card.offsetWidth,
+      ch = card.offsetHeight,
+      M = 8,
+      cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    let pos;
+    if (free) pos = [(vw - cw) / 2, vh - ch - M - 4];
+    else if (!r) pos = [(vw - cw) / 2, (vh - ch) / 2];
+    else {
+      const g = 36,
+        cands = [
+          [r.left + r.width / 2 - cw / 2, r.bottom + P + g],
+          [r.left + r.width / 2 - cw / 2, r.top - P - g - ch],
+          [r.right + P + g, r.top + r.height / 2 - ch / 2],
+          [r.left - P - g - cw, r.top + r.height / 2 - ch / 2],
+        ];
+      for (const [cx, cy] of cands) {
+        const px = cl(cx, M, vw - cw - M),
+          py = cl(cy, M, vh - ch - M);
+        if (
+          !(
+            px < r.right + P &&
+            px + cw > r.left - P &&
+            py < r.bottom + P &&
+            py + ch > r.top - P
+          )
+        ) {
+          pos = [px, py];
+          break;
+        }
+      }
+      if (!pos) pos = [(vw - cw) / 2, vh - ch - M];
+    }
+    card.style.transform = `translate(${Math.round(pos[0])}px,${Math.round(pos[1])}px)`;
+  };
+  const tutTick = () => {
+    if (!tutRoot) return;
+    tutRaf = requestAnimationFrame(tutTick);
+    const s = TUT_STEPS[tutI];
+    if (s.k === "hatch" && G.pets.length > tutPets0) tutAdvanceSoon(300);
+    const covered =
+      ov.className !== "hide"; /* hatch reveal etc. is on screen */
+    tutRoot.classList.toggle("away", covered);
+    if (covered) return;
+    const free = s.k === "tap",
+      tgt = s.target && !free ? document.querySelector(s.target) : null;
+    let r = null;
+    if (tgt) {
+      if (tutScrolled !== tgt) {
+        tutScrolled = tgt;
+        const pn = $("#panel");
+        if (pn.contains(tgt)) {
+          const pr = pn.getBoundingClientRect(),
+            b = tgt.getBoundingClientRect();
+          if (b.bottom > pr.bottom || b.top < pr.top)
+            tgt.scrollIntoView({ block: "nearest" });
+        }
+      }
+      const b = tgt.getBoundingClientRect();
+      if (b.width > 0 && b.height > 0 && b.bottom > 0 && b.top < innerHeight)
+        r = b;
+    }
+    const key = [
+      tutI,
+      free,
+      r && [r.left, r.top, r.width, r.height].map(Math.round).join(","),
+      innerWidth,
+      innerHeight,
+      tutEl.card.offsetHeight,
+    ].join("|");
+    if (key === tutKeyLast) return;
+    tutKeyLast = key;
+    tutLayout(r, free);
+  };
+  const tutStart = () => {
+    if (tutRoot || menuOpen) return;
+    tutFirst = !hadSave && !tutDone();
+    const root = document.createElement("div");
+    root.id = "tut";
+    root.innerHTML =
+      '<div class="tut-blk"></div><div class="tut-blk"></div><div class="tut-blk"></div><div class="tut-blk"></div><div class="tut-ring"><i></i><i></i></div><div class="tut-arrow"></div>' +
+      '<div class="tut-card" role="dialog" aria-live="polite"><div class="tut-badge"><span class="tut-ico"></span></div><div class="tut-in">' +
+      '<div class="tut-top"><span class="tut-step"></span><div class="tut-bar"><b></b></div></div>' +
+      '<h2 class="tut-t"></h2><p class="tut-p"></p><div class="tut-hint" hidden></div><div class="tut-prog" hidden></div>' +
+      '<div class="tut-dots"></div>' +
+      '<div class="tut-act"><button class="tut-all"></button><button class="tut-next"></button></div></div></div>';
+    document.body.appendChild(root);
+    const q = (s) => root.querySelector(s);
+    tutRoot = root;
+    tutEl = {
+      blk: [...root.querySelectorAll(".tut-blk")],
+      ring: q(".tut-ring"),
+      arrow: q(".tut-arrow"),
+      card: q(".tut-card"),
+      in: q(".tut-in"),
+      ico: q(".tut-ico"),
+      step: q(".tut-step"),
+      fill: q(".tut-bar b"),
+      dots: q(".tut-dots"),
+      hint: q(".tut-hint"),
+      title: q(".tut-t"),
+      body: q(".tut-p"),
+      prog: q(".tut-prog"),
+      all: q(".tut-all"),
+      next: q(".tut-next"),
+    };
+    tutEl.all.onclick = () => tutEnd(false);
+    tutEl.next.onclick = tutNext;
+    document.addEventListener("click", tutDoc, true);
+    document.addEventListener("keydown", tutKey, true);
+    cv.addEventListener("pointerdown", tutTap);
+    tutGo(0);
+    tutRaf = requestAnimationFrame(tutTick);
+  };
+  $("#help").onclick = () => {
+    if (!tutRoot && !smLaunching && ov.className === "hide" && !menuOpen)
+      tutStart();
+  };
+  $("#sm-help").onclick = () => {
+    smTutNext = true;
+    smPlay.onclick();
+  };
+  /* PLAY: cinematic 3D launch (~3.3s). One rAF timeline drives:
+     - a pixel warp tunnel + starfield (canvas)
+     - an extruded 3D logo and an orbiting 3D pet carousel (CSS 3D)
+     - a hyper-jump flash, then the game swings in from depth + a confetti burst */
+  let smLaunching = false;
+  const smClamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const smOutBack = (x) => {
+    const c = 1.70158;
+    return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2);
+  };
+  const smOut = (x) => 1 - Math.pow(1 - x, 3);
+  const smIn = (x) => x * x * x;
+  const smOutExpo = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+  const smHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const smMix = (a, b, k) => {
+    const A = smHex(a),
+      B = smHex(b);
+    return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(",")})`;
+  };
+  const smLine = (el, txt, c1, c2, c3) => {
+    const D = 14;
+    let h = `<span class="sz">${txt}</span>`;
+    for (let i = 0; i < D; i++) {
+      const k = i / (D - 1),
+        col =
+          k < 0.55 ? smMix(c1, c2, k / 0.55) : smMix(c2, c3, (k - 0.55) / 0.45);
+      h += `<span class="ex" style="transform:translateZ(${(i - D) * 3}px);color:${col}">${txt}</span>`;
+    }
+    h += `<span class="ex ol" style="transform:translateZ(-1px)">${txt}</span><span class="fc" style="transform:translateZ(1px)">${txt}</span>`;
+    el.innerHTML = h;
+  };
+  const smLaunch = () => {
+    const T_JUMP = 1.8,
+      T_FLASH = 2.3,
+      T_END = 3.3;
+    const de2 = document.documentElement,
+      wrapEl = document.querySelector(".wrap"),
+      wrapPrev = wrapEl.getAttribute("style");
+    const root = document.createElement("div");
+    root.id = "launch";
+    root.innerHTML =
+      '<canvas class="lw"></canvas><div class="lstage"><div class="lglow"></div><div class="l3d"><div class="lline a"></div><div class="lline b"></div></div></div>' +
+      '<div class="lshock"></div><div class="lshock s2"></div><div class="lgo">LET\'S GO!</div><div class="lvig"></div><div class="lflash"></div>';
+    document.body.appendChild(root);
+    const $q = (s) => root.querySelector(s);
+    const stage = $q(".lstage"),
+      logo = $q(".l3d"),
+      glow = $q(".lglow"),
+      sh1 = $q(".lshock"),
+      sh2 = $q(".lshock.s2"),
+      go = $q(".lgo"),
+      vig = $q(".lvig"),
+      flash = $q(".lflash"),
+      cv = $q(".lw"),
+      ctx = cv.getContext("2d");
+    smLine($q(".lline.a"), "CRITTER", "#1a0f2e", "#6e2c10", "#e0a030");
+    smLine($q(".lline.b"), "FORGE", "#1a0f2e", "#5a1020", "#c0303f");
+    /* pets: copy the five parade sprites into the 3D carousel */
+    const pets = [...startEl.querySelectorAll("#sm-parade canvas")].map(
+      (src) => {
+        const c = document.createElement("canvas");
+        c.width = src.width;
+        c.height = src.height;
+        try {
+          c.getContext("2d").drawImage(src, 0, 0);
+        } catch (e) {}
+        c.className = "lpet";
+        c.style.filter = src.style.filter;
+        stage.appendChild(c);
+        return c;
+      },
+    );
+    /* warp canvas (low-res for chunky pixels) */
+    const PX = 3;
+    let cw = 0,
+      ch = 0;
+    const fit = () => {
+      cw = Math.ceil(innerWidth / PX);
+      ch = Math.ceil(innerHeight / PX);
+      cv.width = cw;
+      cv.height = ch;
+    };
+    fit();
+    const COLS = [
+      "#fff6c4",
+      "#ffb23c",
+      "#ff7b2e",
+      "#ff4d6d",
+      "#7ad7ff",
+      "#b48cff",
+    ];
+    const spawn = (s, z) => {
+      s.a = Math.random() * 6.2832;
+      s.r = 0.08 + Math.random() * 1.2;
+      s.z = z;
+      return s;
+    };
+    const stars = Array.from({ length: 150 }, (_, i) => {
+      const s = spawn({ c: COLS[i % COLS.length] }, Math.random());
+      return s;
+    });
+    const parts = [];
+    let off = 0,
+      swapped = false,
+      t0 = 0,
+      last = 0;
+    const vel = (t) =>
+      0.18 + 0.25 * t + 3.2 * Math.pow(smClamp((t - 1.2) / 1.1), 2);
+    const shock = (el, p, sMax) => {
+      if (p <= 0 || p >= 1) {
+        el.style.opacity = 0;
+        return;
+      }
+      el.style.opacity = (1 - p) * 0.95;
+      el.style.transform = `scale(${0.1 + smOut(p) * sMax})`;
+    };
+    de2.classList.add("sm-entering");
+    startEl.classList.add("go");
+    /* sound: punch, rising zaps, whoosh, boom + chord */
+    const sfx = (ms, f, d, ty, v) => setTimeout(() => beep(f, d, ty, v), ms);
+    sfx(0, 330, 0.1, "square", 0.04);
+    sfx(70, 660, 0.12, "triangle", 0.04);
+    for (let i = 0; i < 9; i++)
+      sfx(900 + i * 100, 180 + i * i * 14, 0.09, "square", 0.025);
+    sfx(1800, 1200, 0.35, "sawtooth", 0.03);
+    sfx(2300, 70, 0.5, "sawtooth", 0.07);
+    sfx(2300, 523, 0.35, "triangle", 0.05);
+    sfx(2360, 659, 0.35, "triangle", 0.05);
+    sfx(2420, 784, 0.45, "triangle", 0.05);
+    try {
+      setTimeout(() => navigator.vibrate && navigator.vibrate(40), 2300);
+    } catch (e) {}
+    const finish = () => {
+      if (!smLaunching) return;
+      smLaunching = false;
+      root.remove();
+      startEl.classList.add("hide");
+      startEl.classList.remove("go");
+      de2.classList.remove("sm-entering");
+      if (smTutNext) {
+        smTutNext = false;
+        setTimeout(tutStart, 200);
+      }
+      if (wrapPrev === null) wrapEl.removeAttribute("style");
+      else wrapEl.setAttribute("style", wrapPrev);
+    };
+    const frame = (now) => {
+      if (!smLaunching) return;
+      if (!t0) t0 = last = now;
+      const t = (now - t0) / 1000,
+        dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (t >= T_END) return finish();
+      const v = vel(t);
+      /* ---- warp canvas ---- */
+      ctx.clearRect(0, 0, cw, ch);
+      if (!swapped) {
+        const ramp = smClamp((t - 0.1) / 0.4),
+          f = ch * 0.38;
+        ctx.save();
+        ctx.translate(cw / 2, ch * 0.44);
+        off += v * dt * 0.3;
+        for (let i = 0; i < 10; i++) {
+          const zr = 1 - ((i / 10 + off) % 1);
+          const s = (ch * 0.04) / Math.max(zr, 0.03);
+          if (s > ch * 2) continue;
+          ctx.save();
+          ctx.rotate(t * 0.6 + zr * 1.6);
+          ctx.globalAlpha = smClamp(1 - zr) * 0.6 * ramp;
+          ctx.strokeStyle = i % 2 ? "#ff4d6d" : "#ffb23c";
+          ctx.lineWidth = Math.max(1, Math.min(4, 0.6 / zr));
+          ctx.strokeRect(-s, -s, s * 2, s * 2);
+          ctx.restore();
+        }
+        ctx.globalAlpha = ramp;
+        for (const s of stars) {
+          const zp = s.z + v * dt * (1 + v * 1.5);
+          s.z -= v * dt;
+          const x = Math.cos(s.a) * s.r,
+            y = Math.sin(s.a) * s.r;
+          const x2 = (x / s.z) * f,
+            y2 = (y / s.z) * f;
+          if (s.z < 0.04 || Math.abs(x2) > cw || Math.abs(y2) > ch) {
+            spawn(s, 1);
+            continue;
+          }
+          ctx.strokeStyle = s.c;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo((x / zp) * f, (y / zp) * f);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        for (const p of parts) {
+          p.vy += 260 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.l -= dt * 0.9;
+          if (p.l <= 0) continue;
+          ctx.globalAlpha = smClamp(p.l * 1.6);
+          ctx.fillStyle = p.c;
+          ctx.fillRect(Math.round(p.x), Math.round(p.y), p.s, p.s);
+        }
+        ctx.globalAlpha = 1;
+      }
+      /* ---- 3D logo ---- */
+      let lz, ry, rx, lo;
+      if (t < 1.05) {
+        const p = smClamp((t - 0.12) / 0.85),
+          e = smOutBack(p);
+        lz = -1500 * (1 - e);
+        ry = -540 * (1 - e);
+        rx = 0;
+        lo = smClamp(p * 4);
+      } else {
+        const s = Math.min(t, T_JUMP) - 1.05;
+        lz = Math.sin(s * 5) * 18;
+        ry = Math.sin(s * 3.2) * 16;
+        rx = Math.sin(s * 2.4) * 6;
+        lo = 1;
+        if (t > T_JUMP) {
+          const q = smIn(smClamp((t - T_JUMP) / 0.5));
+          lz += 1000 * q;
+          ry += 200 * q;
+          rx -= 50 * q;
+        }
+      }
+      const chg = smClamp((t - 1.0) / 0.8),
+        jx = (Math.random() - 0.5) * 5 * chg,
+        jy = (Math.random() - 0.5) * 5 * chg;
+      logo.style.opacity = lo;
+      logo.style.transform = `translate3d(${jx}px,${jy}px,0) translate(-50%,-50%) translateZ(${lz}px) rotateY(${ry}deg) rotateX(${rx}deg)`;
+      glow.style.opacity =
+        lo *
+        (0.55 + 0.35 * Math.sin(t * 6)) *
+        (t > T_JUMP ? 1 - smClamp((t - T_JUMP) / 0.4) : 1);
+      glow.style.transform = `translate(-50%,-50%) scale(${0.8 + 0.5 * chg})`;
+      /* ---- pet carousel ---- */
+      const baseR = Math.min(innerWidth * 0.34, innerHeight * 0.55, 300),
+        a0 = t * 1.7 + 2.6 * Math.pow(Math.max(0, t - 0.9), 2);
+      pets.forEach((p, i) => {
+        const pin = smClamp((t - (0.35 + i * 0.07)) / 0.4);
+        let sc = smOutBack(pin);
+        const a = a0 + (i * 6.2832) / pets.length,
+          R = baseR * (0.4 + 0.6 * smOut(pin)),
+          hop = Math.abs(Math.sin(t * 5 + i * 1.3)) * 14 * pin;
+        let x = Math.sin(a) * R,
+          z = Math.cos(a) * R,
+          y = -hop + z * 0.16 + 30,
+          op = pin;
+        const jq = smClamp((t - (T_JUMP - 0.1 + i * 0.05)) / 0.45);
+        if (jq > 0) {
+          const e = smIn(jq);
+          x += (Math.sin(a) * 500 + (i - 2) * 180) * e;
+          y -= 260 * e;
+          z += 700 * e;
+          sc *= 1 + 1.5 * e;
+          op *= 1 - e * 0.6;
+        }
+        p.style.opacity = op;
+        p.style.transform = `translate3d(${x}px,${y}px,${z}px) rotate(${Math.sin(t * 6 + i) * 6}deg) scale(${sc})`;
+      });
+      /* ---- shocks, vignette, camera shake ---- */
+      shock(sh1, t / 0.7, 4.5);
+      shock(sh2, (t - T_JUMP) / 0.55, 6);
+      vig.style.opacity =
+        0.8 * smClamp((t - 1.0) / 0.8) * (1 - smClamp((t - T_FLASH) / 0.4));
+      const amp =
+        7 *
+          smClamp((t - 1.2) / 0.6) *
+          (t < T_FLASH ? 1 : 1 - smClamp((t - T_FLASH) / 0.5)) +
+        (t < 0.3 ? 5 : 0);
+      root.style.transform =
+        amp > 0.2
+          ? `translate(${(Math.random() - 0.5) * amp}px,${(Math.random() - 0.5) * amp}px)`
+          : "";
+      /* ---- flash ---- */
+      flash.style.opacity =
+        t < T_FLASH + 0.06
+          ? Math.pow(smClamp((t - 1.95) / 0.33), 2)
+          : 1 - smOut(smClamp((t - T_FLASH - 0.06) / 0.65));
+      /* ---- swap + game reveal ---- */
+      if (t >= T_FLASH) {
+        if (!swapped) {
+          swapped = true;
+          startEl.classList.add("hide");
+          stage.style.display = "none";
+          for (let i = 0; i < 110; i++) {
+            const an = Math.random() * 6.2832,
+              sp = 60 + Math.random() * 260;
+            parts.push({
+              x: cw / 2,
+              y: ch * 0.44,
+              vx: ((Math.cos(an) * sp) / PX) * 1.6,
+              vy: ((Math.sin(an) * sp) / PX) * 1.6 - 40,
+              l: 0.7 + Math.random() * 0.6,
+              s: 2 + Math.floor(Math.random() * 3),
+              c: COLS[i % COLS.length],
+            });
+          }
+          wrapEl.style.transformOrigin = "50% 100%";
+        }
+        const p = smClamp((t - T_FLASH) / 0.95),
+          e = smOutExpo(p);
+        wrapEl.style.opacity = smClamp(p * 2.5);
+        wrapEl.style.transform = `perspective(1000px) translateZ(${-500 * (1 - e)}px) rotateX(${28 * (1 - e)}deg) scale(${0.9 + 0.1 * e})`;
+        wrapEl.style.filter = e < 1 ? `brightness(${1 + 1.2 * (1 - e)})` : "";
+        const gp = smClamp((t - (T_FLASH + 0.02)) / 0.35);
+        go.style.opacity = gp > 0 ? 1 - smClamp((t - 2.9) / 0.3) : 0;
+        go.style.transform = `translate(-50%,-50%) scale(${smOutBack(gp) * (1 + 0.04 * Math.sin(t * 14))})`;
+      }
+      requestAnimationFrame(frame);
+    };
+    smLaunching = true;
+    addEventListener("resize", fit);
+    requestAnimationFrame(frame);
+    setTimeout(finish, 4800); /* safety net */
+  };
   smPlay.onclick = () => {
-    menuOpen = false;
-    startEl.classList.add("hide");
+    if (smLaunching) return;
     beep(660, 0.08, "triangle", 0.04);
+    menuOpen = false;
+    if (!hadSave && !tutDone())
+      smTutNext = true; /* first-time players get the tutorial */
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      startEl.classList.add("hide");
+      if (smTutNext) {
+        smTutNext = false;
+        setTimeout(tutStart, 200);
+      }
+      return;
+    }
+    smLaunch();
   };
   smNew.onclick = () => resetDlg.showModal();
   $("#sm-open-set").onclick = () => smView(true);

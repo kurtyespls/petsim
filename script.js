@@ -10,7 +10,31 @@
   const PET_SCALE = 1.7,
     bloomCv = document.createElement("canvas"),
     bloomX = bloomCv.getContext("2d"),
-    texCache = {};
+    texCache = lru(8); /* ground textures: a few per zone/size/quality */
+  /* Tiny LRU cache (Map keeps insertion order): get() refreshes an entry,
+     set() evicts the least-recently-used one once the cap is exceeded. */
+  function lru(max) {
+    const m = new Map();
+    return {
+      get(k) {
+        const v = m.get(k);
+        if (v !== undefined) {
+          m.delete(k);
+          m.set(k, v);
+        }
+        return v;
+      },
+      set(k, v) {
+        m.delete(k);
+        m.set(k, v);
+        while (m.size > max) m.delete(m.keys().next().value);
+        return v;
+      },
+      clear() {
+        m.clear();
+      },
+    };
+  }
   bloomX.imageSmoothingQuality = "high";
   x.imageSmoothingEnabled = false;
   const SPD = [
@@ -214,7 +238,6 @@
     nid: 2,
     auto: 1,
     atk: 1,
-    as: [0, 0, 0, 0, 0, 0],
     mute: 0,
     sort: "pwr",
     sd: 0,
@@ -228,6 +251,11 @@
   try {
     G = JSON.parse(localStorage.getItem(KEY));
   } catch (e) {}
+  const hadSave = !!(
+    G &&
+    G.pets &&
+    (G.pets.length || G.coins)
+  ); /* drives CONTINUE vs fresh start on the title screen */
   if (!G || !G.pets) G = {};
   const hadDx = Array.isArray(G.dx),
     hadRx = Array.isArray(G.rx);
@@ -263,7 +291,7 @@
       ? G.ql
       : -1; /* graphics quality lock, -1 = auto */
   G.atk = G.atk === 0 ? 0 : 1;
-  G.as = RN.map((_, i) => (G.as && G.as[i] ? 1 : 0));
+  delete G.as; /* removed legacy auto-sell flags from old saves */
   G.bk = ZN.map((_, i) =>
     G.bk && G.bk[i] ? 1 : 0,
   ); /* Pet Book zones already claimed */
@@ -283,6 +311,7 @@
     bkM = () =>
       1 + 0.05 * G.bk.filter(Boolean).length + (G.bk.every(Boolean) ? 0.2 : 0),
     bkReady = () => ZN.filter((_, z) => bkDone(z) && !G.bk[z]).length;
+  let menuOpen = true; /* title screen is up: game is paused until PLAY */
   let frozen = false; /* set while importing/resetting so the old state is never written back */
   const save = () => {
     if (frozen) return;
@@ -336,6 +365,67 @@
           Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k))),
         );
     return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  }
+  /* Sprite sheet: Tiny Creatures by Clint Bellanger (CC0) - 60 species, 16x16 each, 10 per row */
+  const SPRITE_SHEET = new Image();
+  let sprReady = false;
+  SPRITE_SHEET.onload = () => {
+    sprReady = true;
+    petCache.clear();
+    for (const k in rarSheets) delete rarSheets[k];
+    try {
+      thumbs(document);
+    } catch (e) {}
+  };
+  SPRITE_SHEET.src =
+    "data:image/png;base64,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";
+  /* Per-rarity sprite sheets: the dark outline is tinted with the rarity colour */
+  const rarSheets = {};
+  function sheetFor(rar) {
+    if (!(rar >= 1)) return SPRITE_SHEET;
+    if (rarSheets[rar]) return rarSheets[rar];
+    let out = SPRITE_SHEET;
+    try {
+      const c = document.createElement("canvas");
+      c.width = 160;
+      c.height = 96;
+      const q = c.getContext("2d");
+      q.drawImage(SPRITE_SHEET, 0, 0);
+      const im = q.getImageData(0, 0, 160, 96),
+        d = im.data,
+        n = parseInt(RC[rar].slice(1), 16),
+        k = rar >= 3 ? 0.8 : 0.6,
+        cr = (n >> 16) * k,
+        cg = ((n >> 8) & 255) * k,
+        cb = (n & 255) * k,
+        src = d.slice(),
+        A = (x, y) => src[(y * 160 + x) * 4 + 3];
+      for (let y = 0; y < 96; y++)
+        for (let x = 0; x < 160; x++) {
+          const i = (y * 160 + x) * 4;
+          if (src[i + 3] < 128 || Math.max(src[i], src[i + 1], src[i + 2]) > 90)
+            continue;
+          const tx = x % 16,
+            ty = y % 16;
+          const edge =
+            tx === 0 ||
+            ty === 0 ||
+            tx === 15 ||
+            ty === 15 ||
+            A(x - 1, y) < 128 ||
+            A(x + 1, y) < 128 ||
+            A(x, y - 1) < 128 ||
+            A(x, y + 1) < 128;
+          if (edge) {
+            d[i] = cr;
+            d[i + 1] = cg;
+            d[i + 2] = cb;
+          }
+        }
+      q.putImageData(im, 0, 0);
+      out = c;
+    } catch (e) {}
+    return (rarSheets[rar] = out);
   }
   function dp(g, s, ox, oy, rar, dir = 1, t = 0) {
     const [, a, b] = SPD[s],
@@ -715,239 +805,257 @@
       g.fillStyle = c;
       g.fillRect(X, Y, w, h);
     };
-    /* 1px dark pixel outline */
-    body.forEach(([X, Y, w, h]) => f(X - 1, Y - 1, w + 2, h + 2, K));
-    /* Base fills */
-    body.forEach(([X, Y, w, h, c]) => f(X, Y, w, h, c));
-    /* Extra shading: lit top edge + shaded bottom edge on every body part */
-    body.forEach(([X, Y, w, h, c]) => {
-      if (w >= 3 && h >= 3 && /^#[0-9a-f]{6}$/i.test(c)) {
-        f(X, Y, w, 1, mix(c, 0.22));
-        f(X, Y + h - 1, w, 1, mix(c, -0.2));
-        f(X, Y + 1, 1, h - 2, mix(c, 0.1));
-      }
-    });
-    /* Soft top highlight & lower shadow */
-    f(5, 3, 5, 1, hi);
-    f(4, 11, 8, 2, dk);
-
-    /* Species-specific face, markings & eyes */
-    if (s === 0) {
-      /* Cat: tabby forehead, pink ears, whiskers, almond eyes */
-      f(3, 2, 1, 2, "#ff9ab0");
-      f(12, 2, 1, 2, "#ff9ab0");
-      f(7, 3, 2, 2, dk);
-      f(5, 9, 6, 3, b);
-      f(5, 5, 2, 2, "#2a4d14");
-      f(9, 5, 2, 2, "#2a4d14");
-      f(5, 5, 1, 1, "#fff");
-      f(9, 5, 1, 1, "#fff");
-      f(7, 7, 2, 1, "#ff8fab");
-      f(1, 7, 2, 1, "#fff");
-      f(13, 7, 2, 1, "#fff");
-    } else if (s === 1) {
-      /* Dog: nose on snout, red collar, friendly eyes */
-      f(12, 6, 1, 1, "#111");
-      f(4, 9, 7, 1, "#e63946");
-      f(5, 10, 4, 3, "#f4d7b2");
-      f(5, 5, 2, 2, "#111");
-      f(9, 5, 2, 2, "#111");
-      f(5, 5, 1, 1, "#fff");
-      f(9, 5, 1, 1, "#fff");
-    } else if (s === 2) {
-      /* Bunny: pink inner ears, pink nose, fluffy belly */
-      f(5, 1, 1, 3, "#ffb3c6");
-      f(10, 1, 1, 3, "#ffb3c6");
-      f(5, 9, 6, 4, "#fff");
-      f(5, 6, 2, 2, "#111");
-      f(9, 6, 2, 2, "#111");
-      f(5, 6, 1, 1, "#fff");
-      f(9, 6, 1, 1, "#fff");
-      f(7, 8, 2, 1, "#ff6b8b");
-    } else if (s === 3) {
-      /* Hamster: plump rosy cheeks, white belly */
-      f(5, 9, 6, 4, b);
-      f(3, 7, 2, 2, "#ff9ab0");
-      f(11, 7, 2, 2, "#ff9ab0");
-      f(4, 5, 2, 2, "#111");
-      f(10, 5, 2, 2, "#111");
-      f(4, 5, 1, 1, "#fff");
-      f(10, 5, 1, 1, "#fff");
-      f(7, 7, 2, 1, "#e07a5f");
-    } else if (s === 4) {
-      /* Fox: dark ear tips, white chest & muzzle nose */
-      f(3, 1, 2, 1, "#2b1d14");
-      f(10, 1, 2, 1, "#2b1d14");
-      f(13, 6, 1, 1, "#111");
-      f(5, 9, 5, 4, b);
-      f(5, 5, 2, 2, "#111");
-      f(9, 5, 2, 2, "#111");
-      f(5, 5, 1, 1, "#fff");
-      f(9, 5, 1, 1, "#fff");
-    } else if (s === 5) {
-      /* Panda: black eye patches & black shoulder band */
-      f(4, 4, 3, 3, "#222");
-      f(9, 4, 3, 3, "#222");
-      f(5, 5, 1, 1, "#fff");
-      f(10, 5, 1, 1, "#fff");
-      f(2, 8, 12, 2, "#222");
-      f(7, 7, 2, 1, "#222");
-    } else if (s === 6) {
-      /* Owl: big golden eye rings, sharp beak, speckled breast */
-      f(4, 4, 3, 3, "#f5e6c8");
-      f(9, 4, 3, 3, "#f5e6c8");
-      f(5, 5, 1, 1, "#111");
-      f(10, 5, 1, 1, "#111");
-      f(7, 6, 2, 2, "#ffb703");
-      f(5, 9, 6, 4, b);
-      f(6, 10, 1, 1, dk);
-      f(9, 10, 1, 1, dk);
-    } else if (s === 7) {
-      /* Frog: bulging eyes on top, wide grin, pale belly */
-      f(3, 3, 2, 2, "#fff");
-      f(11, 3, 2, 2, "#fff");
-      f(4, 3, 1, 2, "#111");
-      f(11, 3, 1, 2, "#111");
-      f(5, 7, 6, 1, "#1f4721");
-      f(5, 9, 6, 4, b);
-      f(6, 12, 4, 1, bdk);
-    } else if (s === 8) {
-      /* Dragon: glowing gold eyes, belly scales, wing membranes */
-      f(6, 9, 4, 4, b);
-      f(6, 10, 4, 1, "#9a82ff");
-      f(5, 4, 2, 2, "#ffd166");
-      f(9, 4, 2, 2, "#ffd166");
-      f(13, 5, 1, 1, "#ff5a1f");
-    } else if (s === 9) {
-      /* Unicorn: gleaming horn, pastel mane highlight, gentle eyes */
-      f(8, 0, 1, 3, "#fff");
-      f(3, 4, 2, 2, "#80d8ff");
-      f(6, 9, 4, 4, "#fff");
-      f(6, 5, 2, 2, "#2b1d42");
-      f(10, 5, 2, 2, "#2b1d42");
-      f(6, 5, 1, 1, "#fff");
-      f(10, 5, 1, 1, "#fff");
-    } else if (s === 10) {
-      /* Phoenix: fiery wing tips, glowing chest, fierce eyes */
-      f(0, 4, 2, 3, "#ffd166");
-      f(14, 4, 2, 3, "#ffd166");
-      f(6, 8, 4, 4, "#ffd166");
-      f(6, 4, 2, 2, "#fff");
-      f(9, 4, 2, 2, "#fff");
-      f(7, 4, 1, 1, "#111");
-      f(10, 4, 1, 1, "#111");
-    } else if (s === 11) {
-      /* Ghost: glowing cyan spectral eyes & soft core */
-      f(5, 5, 2, 3, "#1b3b6f");
-      f(9, 5, 2, 3, "#1b3b6f");
-      f(5, 6, 1, 1, "#7ff0ff");
-      f(9, 6, 1, 1, "#7ff0ff");
-      f(6, 9, 4, 2, "#b8ecff");
-    } else if (s === 12) {
-      /* Penguin: white face mask & belly, orange beak */
-      f(4, 3, 8, 4, "#fff");
-      f(5, 7, 6, 6, "#fff");
-      f(5, 4, 2, 2, "#111");
-      f(9, 4, 2, 2, "#111");
-      f(5, 4, 1, 1, "#fff");
-      f(9, 4, 1, 1, "#fff");
-      f(7, 6, 2, 2, "#ff9f1c");
-    } else if (s === 13) {
-      /* Wolf: fierce amber eyes, shaggy white ruff, dark nose */
-      f(13, 5, 1, 1, "#111");
-      f(4, 8, 7, 2, "#e6e9f0");
-      f(5, 10, 5, 3, b);
-      f(5, 4, 2, 2, "#ffd166");
-      f(9, 4, 2, 2, "#ffd166");
-      f(6, 4, 1, 1, "#111");
-      f(10, 4, 1, 1, "#111");
-    } else if (s === 14) {
-      /* Yeti: icy blue face & belly, glowing eyes */
-      f(4, 3, 8, 3, "#7fb7e6");
-      f(5, 8, 6, 4, "#b8dcff");
-      f(5, 4, 2, 2, "#1b3b6f");
-      f(9, 4, 2, 2, "#1b3b6f");
-      f(5, 4, 1, 1, "#4fe3ff");
-      f(9, 4, 1, 1, "#4fe3ff");
-    } else if (s === 15) {
-      /* Aurora: starry eyes & luminous core */
-      f(6, 8, 4, 4, "#fff");
-      f(6, 4, 1, 2, "#1b3b6f");
-      f(9, 4, 1, 2, "#1b3b6f");
-      f(6, 4, 1, 1, "#fff");
-      f(9, 4, 1, 1, "#fff");
-    } else if (s === 16) {
-      /* Salamander: fiery eyes & golden belly */
-      f(5, 9, 5, 4, b);
-      f(5, 5, 2, 2, "#ffd166");
-      f(9, 5, 2, 2, "#ffd166");
-      f(6, 5, 1, 1, "#111");
-      f(10, 5, 1, 1, "#111");
-    } else if (s === 17) {
-      /* Magma Golem: glowing lava cracks & visor eyes */
-      f(5, 3, 2, 1, b);
-      f(9, 3, 2, 1, b);
-      f(6, 7, 4, 5, b);
-      f(5, 9, 6, 1, "#ffd166");
-    } else if (s === 18) {
-      /* Hellhound: ember eyes & collar */
-      f(4, 8, 7, 1, b);
-      f(5, 4, 2, 2, "#ffd166");
-      f(9, 4, 2, 2, "#ffd166");
-      f(13, 5, 1, 1, "#ff4d6d");
-    } else if (s === 19) {
-      /* Sunbird: radiant breast & bright eyes */
-      f(6, 8, 4, 4, "#fff");
-      f(6, 4, 2, 2, "#111");
-      f(9, 4, 2, 2, "#111");
-      f(6, 4, 1, 1, "#fff");
-      f(9, 4, 1, 1, "#fff");
-    } else if (s === 20) {
-      /* Mecha Pup: neon cyan visor & chest core */
-      f(4, 4, 7, 2, "#4fe3ff");
-      f(6, 9, 3, 3, "#4fe3ff");
-      f(13, 5, 1, 1, "#111");
-    } else if (s === 21) {
-      /* Neon Cat: glowing visor eyes & neon stripe */
-      f(5, 5, 2, 2, "#4fe3ff");
-      f(9, 5, 2, 2, "#4fe3ff");
-      f(5, 9, 6, 3, b);
-    } else if (s === 22) {
-      /* Void Drone: cyclops laser eye & ring */
-      f(5, 6, 6, 3, "#0c0c1a");
-      f(7, 7, 2, 2, "#4fe3ff");
-      f(6, 10, 4, 1, "#ff4d6d");
-    } else if (s === 23) {
-      /* Astral Seraph: cosmic core & starry eyes */
-      f(6, 8, 4, 4, "#fff");
-      f(6, 4, 1, 2, "#1b3b6f");
-      f(9, 4, 1, 2, "#1b3b6f");
-      f(7, 9, 2, 2, b);
-    } else if (s === 27) {
-      /* Ancient Ent: glowing amber eyes & mossy crown */
-      f(4, 2, 8, 2, "#7be05a");
-      f(5, 5, 2, 2, "#ffd166");
-      f(9, 5, 2, 2, "#ffd166");
-      f(6, 9, 4, 3, "#2d4a22");
-    } else if (s === 31) {
-      /* Glacier Titan: icy core & glowing cyan eyes */
-      f(5, 4, 2, 2, "#4fe3ff");
-      f(9, 4, 2, 2, "#4fe3ff");
-      f(6, 8, 4, 3, "#4fe3ff");
-    } else if (s === 35) {
-      /* Singularity: glowing event horizon core */
-      f(5, 6, 6, 4, "#0c0c1a");
-      f(6, 7, 4, 2, "#ff6bd6");
-      f(7, 7, 2, 2, "#fff");
+    const useSpr = sprReady && s >= 0 && s < 60;
+    if (useSpr) {
+      g.imageSmoothingEnabled = false;
+      /* idle bounce: squash & stretch anchored at the feet (t = frame * 110ms) */
+      const dh =
+        16 + Math.round(1.2 * Math.sin(((t || 0) / 110) * (Math.PI / 4)));
+      g.drawImage(
+        sheetFor(rar),
+        (s % 10) * 16,
+        Math.floor(s / 10) * 16,
+        16,
+        16,
+        0,
+        16 - dh,
+        16,
+        dh,
+      );
     } else {
-      /* Mythic & Secret beasts: luminous eyes & chest crest */
-      f(5, 5, 2, 2, "#fff");
-      f(9, 5, 2, 2, "#fff");
-      f(6, 5, 1, 1, b);
-      f(10, 5, 1, 1, b);
-      f(6, 9, 4, 3, b);
-    }
+      /* 1px dark pixel outline */
+      body.forEach(([X, Y, w, h]) => f(X - 1, Y - 1, w + 2, h + 2, K));
+      /* Base fills */
+      body.forEach(([X, Y, w, h, c]) => f(X, Y, w, h, c));
+      /* Extra shading: lit top edge + shaded bottom edge on every body part */
+      body.forEach(([X, Y, w, h, c]) => {
+        if (w >= 3 && h >= 3 && /^#[0-9a-f]{6}$/i.test(c)) {
+          f(X, Y, w, 1, mix(c, 0.22));
+          f(X, Y + h - 1, w, 1, mix(c, -0.2));
+          f(X, Y + 1, 1, h - 2, mix(c, 0.1));
+        }
+      });
+      /* Soft top highlight & lower shadow */
+      f(5, 3, 5, 1, hi);
+      f(4, 11, 8, 2, dk);
 
+      /* Species-specific face, markings & eyes */
+      if (s === 0) {
+        /* Cat: tabby forehead, pink ears, whiskers, almond eyes */
+        f(3, 2, 1, 2, "#ff9ab0");
+        f(12, 2, 1, 2, "#ff9ab0");
+        f(7, 3, 2, 2, dk);
+        f(5, 9, 6, 3, b);
+        f(5, 5, 2, 2, "#2a4d14");
+        f(9, 5, 2, 2, "#2a4d14");
+        f(5, 5, 1, 1, "#fff");
+        f(9, 5, 1, 1, "#fff");
+        f(7, 7, 2, 1, "#ff8fab");
+        f(1, 7, 2, 1, "#fff");
+        f(13, 7, 2, 1, "#fff");
+      } else if (s === 1) {
+        /* Dog: nose on snout, red collar, friendly eyes */
+        f(12, 6, 1, 1, "#111");
+        f(4, 9, 7, 1, "#e63946");
+        f(5, 10, 4, 3, "#f4d7b2");
+        f(5, 5, 2, 2, "#111");
+        f(9, 5, 2, 2, "#111");
+        f(5, 5, 1, 1, "#fff");
+        f(9, 5, 1, 1, "#fff");
+      } else if (s === 2) {
+        /* Bunny: pink inner ears, pink nose, fluffy belly */
+        f(5, 1, 1, 3, "#ffb3c6");
+        f(10, 1, 1, 3, "#ffb3c6");
+        f(5, 9, 6, 4, "#fff");
+        f(5, 6, 2, 2, "#111");
+        f(9, 6, 2, 2, "#111");
+        f(5, 6, 1, 1, "#fff");
+        f(9, 6, 1, 1, "#fff");
+        f(7, 8, 2, 1, "#ff6b8b");
+      } else if (s === 3) {
+        /* Hamster: plump rosy cheeks, white belly */
+        f(5, 9, 6, 4, b);
+        f(3, 7, 2, 2, "#ff9ab0");
+        f(11, 7, 2, 2, "#ff9ab0");
+        f(4, 5, 2, 2, "#111");
+        f(10, 5, 2, 2, "#111");
+        f(4, 5, 1, 1, "#fff");
+        f(10, 5, 1, 1, "#fff");
+        f(7, 7, 2, 1, "#e07a5f");
+      } else if (s === 4) {
+        /* Fox: dark ear tips, white chest & muzzle nose */
+        f(3, 1, 2, 1, "#2b1d14");
+        f(10, 1, 2, 1, "#2b1d14");
+        f(13, 6, 1, 1, "#111");
+        f(5, 9, 5, 4, b);
+        f(5, 5, 2, 2, "#111");
+        f(9, 5, 2, 2, "#111");
+        f(5, 5, 1, 1, "#fff");
+        f(9, 5, 1, 1, "#fff");
+      } else if (s === 5) {
+        /* Panda: black eye patches & black shoulder band */
+        f(4, 4, 3, 3, "#222");
+        f(9, 4, 3, 3, "#222");
+        f(5, 5, 1, 1, "#fff");
+        f(10, 5, 1, 1, "#fff");
+        f(2, 8, 12, 2, "#222");
+        f(7, 7, 2, 1, "#222");
+      } else if (s === 6) {
+        /* Owl: big golden eye rings, sharp beak, speckled breast */
+        f(4, 4, 3, 3, "#f5e6c8");
+        f(9, 4, 3, 3, "#f5e6c8");
+        f(5, 5, 1, 1, "#111");
+        f(10, 5, 1, 1, "#111");
+        f(7, 6, 2, 2, "#ffb703");
+        f(5, 9, 6, 4, b);
+        f(6, 10, 1, 1, dk);
+        f(9, 10, 1, 1, dk);
+      } else if (s === 7) {
+        /* Frog: bulging eyes on top, wide grin, pale belly */
+        f(3, 3, 2, 2, "#fff");
+        f(11, 3, 2, 2, "#fff");
+        f(4, 3, 1, 2, "#111");
+        f(11, 3, 1, 2, "#111");
+        f(5, 7, 6, 1, "#1f4721");
+        f(5, 9, 6, 4, b);
+        f(6, 12, 4, 1, bdk);
+      } else if (s === 8) {
+        /* Dragon: glowing gold eyes, belly scales, wing membranes */
+        f(6, 9, 4, 4, b);
+        f(6, 10, 4, 1, "#9a82ff");
+        f(5, 4, 2, 2, "#ffd166");
+        f(9, 4, 2, 2, "#ffd166");
+        f(13, 5, 1, 1, "#ff5a1f");
+      } else if (s === 9) {
+        /* Unicorn: gleaming horn, pastel mane highlight, gentle eyes */
+        f(8, 0, 1, 3, "#fff");
+        f(3, 4, 2, 2, "#80d8ff");
+        f(6, 9, 4, 4, "#fff");
+        f(6, 5, 2, 2, "#2b1d42");
+        f(10, 5, 2, 2, "#2b1d42");
+        f(6, 5, 1, 1, "#fff");
+        f(10, 5, 1, 1, "#fff");
+      } else if (s === 10) {
+        /* Phoenix: fiery wing tips, glowing chest, fierce eyes */
+        f(0, 4, 2, 3, "#ffd166");
+        f(14, 4, 2, 3, "#ffd166");
+        f(6, 8, 4, 4, "#ffd166");
+        f(6, 4, 2, 2, "#fff");
+        f(9, 4, 2, 2, "#fff");
+        f(7, 4, 1, 1, "#111");
+        f(10, 4, 1, 1, "#111");
+      } else if (s === 11) {
+        /* Ghost: glowing cyan spectral eyes & soft core */
+        f(5, 5, 2, 3, "#1b3b6f");
+        f(9, 5, 2, 3, "#1b3b6f");
+        f(5, 6, 1, 1, "#7ff0ff");
+        f(9, 6, 1, 1, "#7ff0ff");
+        f(6, 9, 4, 2, "#b8ecff");
+      } else if (s === 12) {
+        /* Penguin: white face mask & belly, orange beak */
+        f(4, 3, 8, 4, "#fff");
+        f(5, 7, 6, 6, "#fff");
+        f(5, 4, 2, 2, "#111");
+        f(9, 4, 2, 2, "#111");
+        f(5, 4, 1, 1, "#fff");
+        f(9, 4, 1, 1, "#fff");
+        f(7, 6, 2, 2, "#ff9f1c");
+      } else if (s === 13) {
+        /* Wolf: fierce amber eyes, shaggy white ruff, dark nose */
+        f(13, 5, 1, 1, "#111");
+        f(4, 8, 7, 2, "#e6e9f0");
+        f(5, 10, 5, 3, b);
+        f(5, 4, 2, 2, "#ffd166");
+        f(9, 4, 2, 2, "#ffd166");
+        f(6, 4, 1, 1, "#111");
+        f(10, 4, 1, 1, "#111");
+      } else if (s === 14) {
+        /* Yeti: icy blue face & belly, glowing eyes */
+        f(4, 3, 8, 3, "#7fb7e6");
+        f(5, 8, 6, 4, "#b8dcff");
+        f(5, 4, 2, 2, "#1b3b6f");
+        f(9, 4, 2, 2, "#1b3b6f");
+        f(5, 4, 1, 1, "#4fe3ff");
+        f(9, 4, 1, 1, "#4fe3ff");
+      } else if (s === 15) {
+        /* Aurora: starry eyes & luminous core */
+        f(6, 8, 4, 4, "#fff");
+        f(6, 4, 1, 2, "#1b3b6f");
+        f(9, 4, 1, 2, "#1b3b6f");
+        f(6, 4, 1, 1, "#fff");
+        f(9, 4, 1, 1, "#fff");
+      } else if (s === 16) {
+        /* Salamander: fiery eyes & golden belly */
+        f(5, 9, 5, 4, b);
+        f(5, 5, 2, 2, "#ffd166");
+        f(9, 5, 2, 2, "#ffd166");
+        f(6, 5, 1, 1, "#111");
+        f(10, 5, 1, 1, "#111");
+      } else if (s === 17) {
+        /* Magma Golem: glowing lava cracks & visor eyes */
+        f(5, 3, 2, 1, b);
+        f(9, 3, 2, 1, b);
+        f(6, 7, 4, 5, b);
+        f(5, 9, 6, 1, "#ffd166");
+      } else if (s === 18) {
+        /* Hellhound: ember eyes & collar */
+        f(4, 8, 7, 1, b);
+        f(5, 4, 2, 2, "#ffd166");
+        f(9, 4, 2, 2, "#ffd166");
+        f(13, 5, 1, 1, "#ff4d6d");
+      } else if (s === 19) {
+        /* Sunbird: radiant breast & bright eyes */
+        f(6, 8, 4, 4, "#fff");
+        f(6, 4, 2, 2, "#111");
+        f(9, 4, 2, 2, "#111");
+        f(6, 4, 1, 1, "#fff");
+        f(9, 4, 1, 1, "#fff");
+      } else if (s === 20) {
+        /* Mecha Pup: neon cyan visor & chest core */
+        f(4, 4, 7, 2, "#4fe3ff");
+        f(6, 9, 3, 3, "#4fe3ff");
+        f(13, 5, 1, 1, "#111");
+      } else if (s === 21) {
+        /* Neon Cat: glowing visor eyes & neon stripe */
+        f(5, 5, 2, 2, "#4fe3ff");
+        f(9, 5, 2, 2, "#4fe3ff");
+        f(5, 9, 6, 3, b);
+      } else if (s === 22) {
+        /* Void Drone: cyclops laser eye & ring */
+        f(5, 6, 6, 3, "#0c0c1a");
+        f(7, 7, 2, 2, "#4fe3ff");
+        f(6, 10, 4, 1, "#ff4d6d");
+      } else if (s === 23) {
+        /* Astral Seraph: cosmic core & starry eyes */
+        f(6, 8, 4, 4, "#fff");
+        f(6, 4, 1, 2, "#1b3b6f");
+        f(9, 4, 1, 2, "#1b3b6f");
+        f(7, 9, 2, 2, b);
+      } else if (s === 27) {
+        /* Ancient Ent: glowing amber eyes & mossy crown */
+        f(4, 2, 8, 2, "#7be05a");
+        f(5, 5, 2, 2, "#ffd166");
+        f(9, 5, 2, 2, "#ffd166");
+        f(6, 9, 4, 3, "#2d4a22");
+      } else if (s === 31) {
+        /* Glacier Titan: icy core & glowing cyan eyes */
+        f(5, 4, 2, 2, "#4fe3ff");
+        f(9, 4, 2, 2, "#4fe3ff");
+        f(6, 8, 4, 3, "#4fe3ff");
+      } else if (s === 35) {
+        /* Singularity: glowing event horizon core */
+        f(5, 6, 6, 4, "#0c0c1a");
+        f(6, 7, 4, 2, "#ff6bd6");
+        f(7, 7, 2, 2, "#fff");
+      } else {
+        /* Mythic & Secret beasts: luminous eyes & chest crest */
+        f(5, 5, 2, 2, "#fff");
+        f(9, 5, 2, 2, "#fff");
+        f(6, 5, 1, 1, b);
+        f(10, 5, 1, 1, b);
+        f(6, 9, 4, 3, b);
+      }
+    }
     /* Rarity rim sparkles */
     if (rar > 0) {
       const rc =
@@ -970,92 +1078,685 @@
     }
     g.restore();
   }
+
+  /* ===== Pixel-art icon set (replaces emoji): 12x12 maps, auto-outlined ===== */
+  const IPAL = {
+    k: "#1a1226",
+    w: "#ffffff",
+    y: "#ffd166",
+    Y: "#c98a00",
+    o: "#ff8a1f",
+    r: "#ff4d6d",
+    R: "#9c1f3c",
+    g: "#5fd35f",
+    G: "#2f8a3a",
+    b: "#4ea1ff",
+    B: "#2a5fb0",
+    c: "#7df9ff",
+    p: "#b54cff",
+    P: "#6a2fb0",
+    n: "#8b5a2b",
+    N: "#5a3a1c",
+    s: "#c5cbd8",
+    S: "#6b7388",
+    m: "#ff8fab",
+    M: "#c2456a",
+    T: "#e8c88a",
+    U: "#a8844a",
+  };
+  const ICN = {
+    globe: [
+      "............",
+      "....bbbb....",
+      "..bbGGbbbb..",
+      ".bbGGGbbbbb.",
+      ".bGGGGbbGGb.",
+      "bbGGGbbbGGGb",
+      "bbbGGbbbGGGb",
+      ".bbbbbbbGGb.",
+      ".bbGGbbbGbb.",
+      "..bbGGbbbb..",
+      "....bbbb....",
+      "............",
+    ],
+    gear: [
+      "............",
+      ".....SS.....",
+      "..S.SSSS.S..",
+      "..SSSssSSS..",
+      "...SssssS...",
+      ".SSsskkssSS.",
+      ".SSsskkkssSS",
+      "...SssssS...",
+      "..SSSssSSS..",
+      "..S.SSSS.S..",
+      ".....SS.....",
+      "............",
+    ],
+    fire: [
+      "....o.......",
+      "...oo.......",
+      "...ooo..o...",
+      "..ooyoo.oo..",
+      "..ooyyooooo.",
+      ".ooyyyyoooo.",
+      ".oyyyywyyoo.",
+      ".oyywwwyyoo.",
+      ".ooyywwyyoo.",
+      "..ooyyyyoo..",
+      "...ooooooo..",
+      "....oooo....",
+    ],
+    tag: [
+      "...rrrrrr...",
+      "..rrwwwwrr..",
+      "..rrrwwrrr..",
+      "..rwrrrrwr..",
+      "..rrrrwrrr..",
+      "..rrrwrrrr..",
+      "..rrwrrrwr..",
+      "..rrrrrrrr..",
+      "..rrrrrrrr..",
+      "..rRrrrrRr..",
+      "..rRRRRRRr..",
+      "...RRRRRR...",
+    ],
+    bag: [
+      "...nnnnnn...",
+      "....nNNn....",
+      ".....nn.....",
+      "...yyyyyy...",
+      "..yyyyyyyy..",
+      ".yyyyYYyyyy.",
+      ".yyyYyyYyyy.",
+      ".yyyyYYyyyy.",
+      ".yyyyyYyyyy.",
+      ".yyyYYYyyyY.",
+      "..yyyyyyYY..",
+      "...YYYYYY...",
+    ],
+    sword: [
+      "..........ss",
+      "........ssws",
+      "......sswsS.",
+      ".....sswsS..",
+      "....sswsS...",
+      "...sswsS....",
+      "yy.swsS.....",
+      ".yyysS......",
+      "..yyy.......",
+      ".nnyy.......",
+      "nnn.y.......",
+      "nn..........",
+    ],
+    dice: [
+      "............",
+      ".wwwwwwwwwS.",
+      ".wkkwwwwkkS.",
+      ".wkkwwwwkkS.",
+      ".wwwwwwwwwS.",
+      ".wwwwkkwwwS.",
+      ".wwwwkkwwwS.",
+      ".wwwwwwwwwS.",
+      ".wkkwwwwkkS.",
+      ".wkkwwwwkkS.",
+      ".SSSSSSSSSS.",
+      "............",
+    ],
+    gem: [
+      "............",
+      "...cccccc...",
+      "..cwwccccb..",
+      ".cwwcccccbb.",
+      "cccccccccbbB",
+      ".cccccccbbB.",
+      "..ccccbbbB..",
+      "...cccbbB...",
+      "....cbbB....",
+      ".....bB.....",
+      "............",
+      "............",
+    ],
+    wave: [
+      "............",
+      "............",
+      "...bb.......",
+      "..bbbb......",
+      ".bbwwbb..bb.",
+      "bbwbbbbbbbbb",
+      "bbbbbbbbbbbb",
+      "BbbbBbbbBbbb",
+      "BBbBBBbBBBbB",
+      "BBBBBBBBBBBB",
+      "............",
+      "............",
+    ],
+    cloud: [
+      "............",
+      "............",
+      "....wwww....",
+      "...wwwwww.ww",
+      "..wwwwwwwwww",
+      ".wwwwwwwwwwS",
+      "wwwwwwwwwwwS",
+      "wwwwwwwwwwSS",
+      ".SSSSSSSSSS.",
+      "............",
+      "............",
+      "............",
+    ],
+    galaxy: [
+      "............",
+      "..y.....y...",
+      "....pppp....",
+      "..ppwwwppp..",
+      ".ppwppppppP.",
+      ".pwpPPPPppP.",
+      ".pwpPyyPpPP.",
+      ".ppPPPPPwpP.",
+      ".PppppppwpP.",
+      "..PPpppwpP..",
+      "....PPPP....",
+      ".y......y...",
+    ],
+    paw: [
+      "............",
+      "..mm....mm..",
+      "..mm....mm..",
+      "............",
+      ".mm.mmmm.mm.",
+      ".mm.mmmm.mm.",
+      "....mmmm....",
+      "...mmmmmm...",
+      "..mmmmmmmm..",
+      "..mmmmmmmm..",
+      "..mmm..mmm..",
+      "...m....m...",
+    ],
+    clover: [
+      "............",
+      "..gg....gg..",
+      ".gggg..gggg.",
+      ".gggggggggg.",
+      "..gggGGggg..",
+      "...gGGGGg...",
+      "...gGGGGg...",
+      "..gggGGggg..",
+      ".gggggggggg.",
+      ".gggg..gggg.",
+      "..gg.nn.gg..",
+      "......n.....",
+    ],
+    burst: [
+      "............",
+      ".....yy.....",
+      ".y...yy...y.",
+      "..y.yyyy.y..",
+      "...yyoyyy...",
+      "yyyyoorryyyy",
+      "yyyyoorryyyy",
+      "...yyoyyy...",
+      "..y.yyyy.y..",
+      ".y...yy...y.",
+      ".....yy.....",
+      "............",
+    ],
+    bolt: [
+      "............",
+      "......yy....",
+      ".....yy.....",
+      "....yyy.....",
+      "...yyyyyyy..",
+      "..yyyyyyy...",
+      ".....yyy....",
+      "....yyy.....",
+      "...yyy......",
+      "..yy........",
+      "..y.........",
+      "............",
+    ],
+    star: [
+      "............",
+      ".....yy.....",
+      ".....yy.....",
+      "....yyyy....",
+      "yyyyyywyyyyy",
+      ".yyyyyyyyyy.",
+      "..yyyyyyyy..",
+      "...yyyyyy...",
+      "..yyyyyyyy..",
+      "..yyy..yyy..",
+      ".yy......yy.",
+      "............",
+    ],
+    lock: [
+      "............",
+      "....SSSS....",
+      "...S....S...",
+      "...S....S...",
+      "...S....S...",
+      "..yyyyyyyy..",
+      "..yyyyyyyy..",
+      "..yyyykkyy..",
+      "..yyyykkyy..",
+      "..yyyyyyyy..",
+      "..YYYYYYYY..",
+      "............",
+    ],
+    book: [
+      "............",
+      ".rrrrrrrrrr.",
+      ".rRRRRRRRRr.",
+      ".rwwwwwwwwr.",
+      ".rwkkkkkkwr.",
+      ".rwwwwwwwwr.",
+      ".rwkkkkwwwr.",
+      ".rwwwwwwwwr.",
+      ".rrrrrrrrrr.",
+      ".RRRRRRRRRR.",
+      "............",
+      "............",
+    ],
+    heart: [
+      "............",
+      "..rr....rr..",
+      ".rrrr..rrrr.",
+      ".rwrrrrrrrr.",
+      ".rrrrrrrrrr.",
+      ".rrrrrrrrrR.",
+      "..rrrrrrrR..",
+      "...rrrrrR...",
+      "....rrrR....",
+      ".....rR.....",
+      "............",
+      "............",
+    ],
+    egg: [
+      "............",
+      ".....ww.....",
+      "....wwww....",
+      "...wwwwww...",
+      "..wwwwwwwS..",
+      "..wwwwwwwS..",
+      "..wwwwwwwS..",
+      "..wwwwwwSS..",
+      "...wwwwSS...",
+      "....SSSS....",
+      "............",
+      "............",
+    ],
+    speaker: [
+      "............",
+      "............",
+      "............",
+      "....s.......",
+      "...ss...b...",
+      "sssss....b..",
+      "sssss..b.b..",
+      "sssss..b.b..",
+      "sssss....b..",
+      "...ss...b...",
+      "....s.......",
+      "............",
+    ],
+    target: [
+      "............",
+      "....rrrr....",
+      "..rrwwwwrr..",
+      ".rwwrrrrwwr.",
+      ".rwrrwwrrwr.",
+      "rwwrwrrwrwwr",
+      "rwwrwrrwrwwr",
+      ".rwrrwwrrwr.",
+      ".rwwrrrrwwr.",
+      "..rrwwwwrr..",
+      "....rrrr....",
+      "............",
+    ],
+    palette: [
+      "............",
+      "..nnnnnnn...",
+      ".nnnnnnnnnn.",
+      "nnrrnnnnbbn.",
+      "nnrrnnnnbbnn",
+      "nnnnnyynnnnn",
+      "nnnnnyynnnn.",
+      "nnnnnnnnnn..",
+      ".nnngnnnn...",
+      "..nnnnnn....",
+      "............",
+      "............",
+    ],
+    chart: [
+      "............",
+      "............",
+      ".........bb.",
+      ".........bb.",
+      "....gg...bb.",
+      "....gg...bb.",
+      "....gg...bb.",
+      "yy..gg...bb.",
+      "yy..gg...bb.",
+      "yy..gg...bb.",
+      "wwwwwwwwwwww",
+      "............",
+    ],
+    tv: [
+      "............",
+      "..s......s..",
+      "...s....s...",
+      ".SSSSSSSSSS.",
+      ".SbwbbbbbSS.",
+      ".SbbbbbbbSS.",
+      ".SbbbbbbbSS.",
+      ".SbbbbbbbSS.",
+      ".SSSSSSSSSS.",
+      "..S......S..",
+      "............",
+      "............",
+    ],
+    floppy: [
+      "............",
+      ".bbbbbbbbbb.",
+      ".bsssssskbb.",
+      ".bsssssskbb.",
+      ".bbbbbbbbbb.",
+      ".bwwwwwwwwb.",
+      ".bwkkkkkkwb.",
+      ".bwwwwwwwwb.",
+      ".bwkkkkwwwb.",
+      ".bwwwwwwwwb.",
+      ".BBBBBBBBBB.",
+      "............",
+    ],
+    warn: [
+      "............",
+      ".....yy.....",
+      "....yyyy....",
+      "....yyyy....",
+      "...yykkyy...",
+      "...yykkyy...",
+      "..yyyykkyyy.",
+      "..yyyykkyyy.",
+      ".yyyyyyyyyyy",
+      "yyyyyykkyyyy",
+      "YYYYYYYYYYYY",
+      "............",
+    ],
+    coin: [
+      "............",
+      "...yyyyyy...",
+      "..yywwyyyY..",
+      ".yywyyyyyyY.",
+      ".yyyyYYyyyY.",
+      ".yyyyYYyyyY.",
+      ".yyyyYYyyyY.",
+      ".yyyyYYyyyY.",
+      ".yyyyyyyyYY.",
+      "..yyyyyyYY..",
+      "...YYYYYY...",
+      "............",
+    ],
+  };
+  const IMAP = {
+    128293: "fire",
+    127991: "tag",
+    128178: "bag",
+    128176: "bag",
+    128170: "sword",
+    127922: "dice",
+    128142: "gem",
+    127754: "wave",
+    9729: "cloud",
+    127756: "galaxy",
+    128062: "paw",
+    127808: "clover",
+    128165: "burst",
+    9889: "bolt",
+    11088: "star",
+    128274: "lock",
+    128214: "book",
+    10084: "heart",
+    129370: "egg",
+    128266: "speaker",
+    127919: "target",
+    127912: "palette",
+    128202: "chart",
+    128250: "tv",
+    128190: "floppy",
+    9888: "warn",
+  };
+  const icoCache = {};
+  function icoURL(n) {
+    if (icoCache[n]) return icoCache[n];
+    const c = document.createElement("canvas");
+    c.width = c.height = 14;
+    const q = c.getContext("2d");
+    ICN[n].forEach((row, y) =>
+      [...row].forEach((ch, x) => {
+        if (IPAL[ch] && ch !== ".") {
+          q.fillStyle = IPAL[ch];
+          q.fillRect(x + 1, y + 1, 1, 1);
+        }
+      }),
+    );
+    const im = q.getImageData(0, 0, 14, 14),
+      d = im.data,
+      a = d.slice(),
+      A = (x, y) =>
+        x < 0 || y < 0 || x > 13 || y > 13 ? 0 : a[(y * 14 + x) * 4 + 3];
+    for (let y = 0; y < 14; y++)
+      for (let x = 0; x < 14; x++)
+        if (
+          !A(x, y) &&
+          (A(x - 1, y) || A(x + 1, y) || A(x, y - 1) || A(x, y + 1))
+        ) {
+          const i = (y * 14 + x) * 4;
+          d[i] = 26;
+          d[i + 1] = 18;
+          d[i + 2] = 38;
+          d[i + 3] = 255;
+        }
+    q.putImageData(im, 0, 0);
+    return (icoCache[n] = c.toDataURL());
+  }
+  const pxi = (n) => `<img class="pxi" alt="" src="${icoURL(n)}">`;
+  const emo = (h) =>
+    h.replace(/&#(\d+);/g, (m, d) => (IMAP[d] ? pxi(IMAP[d]) : m));
+  try {
+    const rs = document.documentElement.style;
+    rs.setProperty("--coin-img", `url(${icoURL("coin")})`);
+    Object.entries({
+      egg: "egg",
+      pets: "paw",
+      up: "chart",
+      world: "globe",
+      book: "book",
+      fuse: "fire",
+      settings: "gear",
+      price: "bag",
+    }).forEach(([k, n]) => rs.setProperty("--pi-" + k, `url(${icoURL(n)})`));
+  } catch (e) {}
   function egg(g, t) {
-    const w = [4, 6, 8, 10, 10, 12, 12, 12, 12, 10, 8],
-      [a, b] = EGC[t],
-      K = "#1a1226";
-    g.fillStyle = K;
-    w.forEach((n, i) => g.fillRect((16 - n) / 2 - 1, 2 + i, n + 2, 1));
-    g.fillRect(6, 1, 4, 1);
-    g.fillRect(4, 13, 8, 1);
-    w.forEach((n, i) => {
-      const x0 = (16 - n) / 2;
-      g.fillStyle = a;
-      g.fillRect(x0, 2 + i, n, 1);
-      g.fillStyle = mix(a, -0.22);
-      g.fillRect(x0 + n - 2, 2 + i, 2, 1);
-      g.fillStyle = mix(a, 0.35);
-      g.fillRect(x0 + 1, 2 + i, 1, 1);
-    });
-    /* Specular highlight */
-    g.fillStyle = "#fff";
-    g.fillRect(5, 4, 2, 2);
-    g.fillRect(4, 7, 1, 2);
-    /* Zone-themed egg markings */
-    g.fillStyle = b;
+    const [a, b] = EGC[t],
+      K = "#1a1226",
+      cx = 8,
+      cy = 8.4,
+      rx = 5.7,
+      ry = 6.8,
+      geo = (x, y) => {
+        const dy = (y + 0.5 - cy) / ry,
+          dx = (x + 0.5 - cx) / (rx * (1 + 0.2 * dy));
+        return { dx, dy, in: dx * dx + dy * dy <= 1 };
+      },
+      inE = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && geo(x, y).in,
+      edge = (x, y) =>
+        !inE(x - 1, y) || !inE(x + 1, y) || !inE(x, y - 1) || !inE(x, y + 1),
+      P = (x, y, c) => {
+        if (inE(x, y) && !edge(x, y)) {
+          g.fillStyle = c;
+          g.fillRect(x, y, 1, 1);
+        }
+      },
+      Rm = (x, y, w, h, c) => {
+        for (let j = 0; j < h; j++)
+          for (let i = 0; i < w; i++) P(x + i, y + j, c);
+      };
+    /* body: 5-tone light-from-top-left shading with dithered band edges */
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++) {
+        const o = geo(x, y);
+        if (!o.in) continue;
+        if (edge(x, y)) {
+          g.fillStyle = K;
+        } else {
+          const l = -o.dx * 0.55 - o.dy * 0.65 + ((x + y) & 1 ? 0.06 : -0.06);
+          g.fillStyle =
+            l > 0.55
+              ? mix(a, 0.6)
+              : l > 0.2
+                ? mix(a, 0.25)
+                : l > -0.25
+                  ? a
+                  : l > -0.6
+                    ? mix(a, -0.2)
+                    : mix(a, -0.4);
+        }
+        g.fillRect(x, y, 1, 1);
+      }
+    /* inner rim: tinted outline so each egg reads as its zone colour */
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++)
+        if (
+          inE(x, y) &&
+          !edge(x, y) &&
+          (edge(x - 1, y) || edge(x + 1, y) || edge(x, y - 1) || edge(x, y + 1))
+        ) {
+          g.fillStyle = mix(b, -0.45);
+          if ((x + y) % 3 === 0) g.fillRect(x, y, 1, 1);
+        }
+    /* zone markings */
     if (t === 0) {
-      g.fillRect(7, 6, 2, 2);
-      g.fillRect(9, 9, 3, 2);
-      g.fillRect(4, 10, 2, 2);
-      g.fillStyle = "#ff8fab";
-      g.fillRect(8, 5, 2, 1);
+      Rm(6, 5, 2, 2, b);
+      Rm(9, 8, 3, 2, b);
+      Rm(4, 9, 2, 2, b);
+      Rm(7, 11, 2, 1, b);
+      P(7, 5, "#fff");
+      P(10, 8, mix(b, 0.5));
+      P(8, 7, "#ff8fab");
+      P(9, 7, "#ff8fab");
+      P(8, 8, "#ffd166");
     } else if (t === 1) {
-      g.fillRect(4, 8, 8, 2);
-      g.fillRect(7, 5, 2, 2);
-      g.fillStyle = "#9be86b";
-      g.fillRect(5, 8, 2, 1);
-      g.fillRect(10, 8, 2, 1);
+      for (let x = 3; x < 13; x++) {
+        P(x, 8 + (x % 4 < 2 ? 0 : 1), b);
+        P(x, 9 + (x % 4 < 2 ? 0 : 1), mix(b, -0.3));
+      }
+      P(6, 6, "#9be86b");
+      P(7, 5, "#9be86b");
+      P(6, 5, "#5fbf5f");
+      P(10, 11, "#9be86b");
+      P(11, 10, "#9be86b");
+      P(5, 11, "#5fbf5f");
     } else if (t === 2) {
-      g.fillRect(3, 7, 10, 2);
-      g.fillStyle = "#ffd166";
-      g.fillRect(7, 6, 2, 4);
-      g.fillRect(6, 7, 4, 2);
+      for (let x = 3; x < 13; x++) {
+        P(x, 7 + (x % 2), b);
+        P(x, 11 - (x % 2), mix(b, -0.2));
+      }
+      Rm(7, 8, 2, 2, "#ffd166");
+      P(7, 8, "#fff3b0");
+      P(8, 9, "#c98a00");
+      P(8, 5, "#ffd166");
     } else if (t === 3) {
-      g.fillRect(5, 6, 6, 1);
-      g.fillRect(4, 9, 8, 2);
-      g.fillStyle = "#ffd166";
-      g.fillRect(7, 5, 2, 2);
-      g.fillStyle = "#fff";
-      g.fillRect(10, 4, 1, 1);
+      for (let x = 3; x < 13; x++) {
+        P(x, 6 + Math.round(Math.sin(x * 0.9)), b);
+        P(x, 9 + Math.round(Math.sin(x * 0.9 + 1.5)), "#ff8fe0");
+        P(x, 11 + Math.round(Math.sin(x * 0.9 + 3)), "#9be86b");
+      }
+      P(9, 4, "#fff");
+      P(5, 5, "#fff");
     } else if (t === 4) {
-      g.fillRect(4, 7, 8, 3);
-      g.fillStyle = "#ff4d6d";
-      g.fillRect(6, 5, 4, 2);
-      g.fillRect(5, 10, 6, 2);
+      [
+        [6, 4],
+        [7, 5],
+        [7, 6],
+        [8, 7],
+        [7, 8],
+        [8, 9],
+        [9, 10],
+        [9, 11],
+        [10, 12],
+      ].forEach(([x, y]) => {
+        P(x, y, "#ff4d6d");
+        P(x + 1, y, b);
+      });
+      P(5, 8, b);
+      P(4, 9, "#ff4d6d");
+      P(11, 7, b);
+      P(10, 6, "#ff4d6d");
     } else if (t === 5) {
-      g.fillRect(4, 6, 8, 2);
-      g.fillRect(5, 9, 6, 2);
-      g.fillStyle = "#b54cff";
-      g.fillRect(7, 7, 2, 2);
-      g.fillStyle = "#fff";
-      g.fillRect(9, 4, 1, 1);
+      Rm(4, 6, 4, 1, b);
+      Rm(7, 6, 1, 3, b);
+      Rm(7, 8, 5, 1, b);
+      Rm(10, 9, 1, 3, b);
+      Rm(5, 11, 4, 1, b);
+      P(4, 6, "#fff");
+      P(11, 8, "#b54cff");
+      P(10, 11, "#b54cff");
+      P(5, 11, "#fff");
     } else if (t === 6) {
-      g.fillRect(5, 6, 2, 2);
-      g.fillRect(9, 8, 2, 2);
-      g.fillRect(6, 10, 4, 1);
-      g.fillStyle = "#7df9ff";
-      g.fillRect(8, 5, 1, 2);
-      g.fillStyle = "#fff";
-      g.fillRect(10, 5, 1, 1);
+      Rm(5, 4, 1, 8, mix(b, 0.5));
+      Rm(8, 4, 1, 3, mix(b, 0.5));
+      for (let i = 0; i < 6; i++) {
+        P(5 + i, 7 + (i >> 1), b);
+        P(10 - i, 5 + (i >> 1), mix(b, -0.3));
+      }
+      Rm(9, 9, 2, 2, "#fff");
+      P(9, 9, b);
+      P(10, 10, mix(b, -0.3));
     } else if (t === 7) {
-      g.fillRect(3, 7, 3, 1);
-      g.fillRect(6, 8, 3, 1);
-      g.fillRect(9, 7, 3, 1);
-      g.fillStyle = "#ff8fab";
-      g.fillRect(5, 10, 2, 2);
-      g.fillRect(9, 10, 2, 2);
+      for (let y = 5; y < 13; y += 2)
+        for (let x = 3 + (y % 4 === 1 ? 0 : 1); x < 13; x += 2) {
+          P(x, y, b);
+          P(x + 1, y + 1, mix(b, -0.3));
+        }
+      P(10, 5, "#fff");
+      P(11, 4, "#fff");
+      P(5, 6, "#fff");
     } else if (t === 8) {
-      g.fillRect(4, 8, 8, 2);
-      g.fillRect(6, 6, 4, 2);
-      g.fillStyle = "#9bd1ff";
-      g.fillRect(5, 10, 6, 1);
+      Rm(3, 11, 10, 2, "#fff");
+      Rm(4, 10, 3, 1, "#fff");
+      Rm(8, 9, 4, 2, "#fff");
+      P(5, 12, "#cfe0ff");
+      P(9, 12, "#cfe0ff");
+      for (let x = 4; x < 12; x++) P(x, 7, b);
+      Rm(7, 5, 2, 2, b);
+      P(7, 5, "#fff3b0");
     } else {
-      g.fillRect(5, 5, 1, 1);
-      g.fillRect(10, 6, 1, 1);
-      g.fillRect(7, 9, 2, 2);
-      g.fillStyle = "#ff6bd6";
-      g.fillRect(4, 8, 8, 1);
+      [
+        [5, 5],
+        [10, 6],
+        [7, 9],
+        [4, 10],
+        [11, 10],
+        [8, 4],
+      ].forEach(([x, y]) => {
+        P(x, y, "#fff");
+        P(x + 1, y, b);
+        P(x - 1, y, mix(b, -0.2));
+      });
+      for (let x = 4; x < 12; x++)
+        P(x, 8 + Math.round(Math.sin(x * 0.8) * 1.2), mix(b, -0.15));
+      P(8, 7, "#ffe27a");
+      P(8, 8, "#ffe27a");
     }
+    /* specular highlight + bounce light */
+    g.fillStyle = "#fff";
+    g.fillRect(5, 4, 2, 1);
+    g.fillRect(4, 5, 1, 2);
+    g.fillStyle = "rgba(255,255,255,0.7)";
+    g.fillRect(6, 5, 1, 1);
+    P(9, 13, mix(a, 0.3));
+    P(8, 13, mix(a, 0.3));
   }
   function thumbs(root) {
     root.querySelectorAll("canvas.pt").forEach((c) => {
@@ -1428,8 +2129,9 @@
     spT -= dt;
     if (spT <= 0) {
       spT = 0.15;
-      if (br.length < 24) spawn();
-      if (br.length < 16) spawn();
+      const wsc = Math.max(1, W / 384);
+      if (br.length < Math.round(24 * wsc)) spawn();
+      if (br.length < Math.round(16 * wsc)) spawn();
     }
     const cl = new Map(),
       focus = !G.atk ? br.find((b) => b.hp > 0) : null;
@@ -1520,99 +2222,14 @@
     });
     slashes = slashes.filter((s) => s.l > 0);
   }
-  function drawOld(t) {
-    const [g1, g2] = ZG[G.zone],
-      z = G.zone;
-    x.fillStyle = g1;
-    x.fillRect(0, 0, W, H);
-    x.fillStyle = g2;
-    for (let i = 0; i < 60; i++) {
-      x.fillRect((i * 37) % W, (i * 53) % H, 2, 1);
-    }
-    if (z === 0) {
-      [
-        [10, 20],
-        [100, 40],
-        [40, 70],
-        [90, 75],
-      ].forEach(([a, b]) => {
-        x.fillStyle = "#fff";
-        x.fillRect(a, b, 1, 1);
-        x.fillStyle = "#ff8fab";
-        x.fillRect(a + 1, b, 1, 1);
-      });
-    }
-    if (z === 1) {
-      [8, 30, 100, 118].forEach((a, i) => {
-        x.fillStyle = "#5b3a1e";
-        x.fillRect(a, 10 + ((i * 18) % 40), 2, 5);
-        x.fillStyle = "#1e5a2a";
-        x.fillRect(a - 3, 4 + ((i * 18) % 40), 8, 7);
-      });
-    }
-    if (z === 2) {
-      [
-        [14, 30],
-        [104, 60],
-        [60, 12],
-      ].forEach(([a, b]) => {
-        x.fillStyle = "#3f8f3f";
-        x.fillRect(a, b, 2, 8);
-        x.fillRect(a - 2, b + 2, 2, 2);
-        x.fillRect(a + 2, b + 4, 2, 2);
-      });
-    }
-    if (z === 3) {
-      x.fillStyle = "#fff";
-      for (let i = 0; i < 30; i++)
-        x.fillRect((i * 29 + t / 60) % W, (i * 47 + t / 30) % H, 1, 1);
-    }
-    const R = (a, b, w, h, c) => {
-      x.fillStyle = c;
-      x.fillRect(Math.round(a), Math.round(b), w, h);
-    };
-    br.slice()
-      .sort((a, b) => a.y - b.y)
-      .forEach((b) => {
-        const X = b.x + (b.sh > 0 ? (Math.random() < 0.5 ? -1 : 1) : 0),
-          Y = b.y;
-        R(X - 6, Y + 4, 12, 2, "rgba(0,0,0,.2)");
-        if (b.t === 0) {
-          R(X - 5, Y, 10, 4, "#c98a00");
-          R(X - 4, Y - 3, 8, 4, "#ffd166");
-          R(X - 2, Y - 5, 4, 3, "#ffe9a0");
-        } else if (b.t === 1) {
-          R(X - 6, Y - 4, 12, 9, "#5b3a1e");
-          R(X - 5, Y - 3, 10, 7, "#8b5a2b");
-          R(X - 5, Y - 3, 10, 2, "#a8703a");
-          R(X - 1, Y - 1, 2, 3, "#ffd166");
-        } else {
-          R(X - 2, Y - 8, 4, 12, "#4fe3ff");
-          R(X - 5, Y - 3, 10, 7, "#2bb6e6");
-          R(X - 1, Y - 6, 1, 6, "#fff");
-        }
-        if (b.hp < b.mx) {
-          R(X - 6, Y - 11, 12, 2, "#000");
-          R(X - 6, Y - 11, (12 * b.hp) / b.mx, 2, "#ff5d73");
-        }
-      });
-    G.eq.forEach((id, i) => {
-      const p = byId(id),
-        r = rt[id];
-      if (!p || !r) return;
-      const by = Math.sin(t / 200 + i) * 1;
-      R(r.x - 5, r.y + 3, 10, 2, "rgba(0,0,0,.25)");
-      dp(x, p.s, Math.round(r.x - 6), Math.round(r.y - 8 + by), p.r);
-    });
-    parts.forEach((p) => R(p.x, p.y, 1, 1, p.c));
-  }
   /* ===== Performance caches ===== */
-  const petCache = {};
+  const petCache =
+    lru(192); /* sprite frames; cap bounds memory across Q/resize changes */
   function petSprite(sp, rar, dir, f) {
     const k = Math.max(2, Math.round(S * PET_SCALE)),
       gw = QP[Q].glow ? 1 : 0,
       key = sp + "|" + rar + "|" + dir + "|" + f + "|" + k + "|" + gw;
-    let c = petCache[key];
+    let c = petCache.get(key);
     if (!c) {
       c = document.createElement("canvas");
       c.width = c.height = 32 * k;
@@ -1624,7 +2241,7 @@
         g.shadowBlur = 5 * k;
       }
       dp(g, sp, 8, 8, rar, dir, f * 110);
-      petCache[key] = c;
+      petCache.set(key, c);
     }
     return c;
   }
@@ -1695,7 +2312,7 @@
       cap: 4,
       tex: 2,
       clouds: 1,
-      bloom: 2,
+      bloom: 3,
       glow: 1,
       vig: 1,
       amb: 1,
@@ -2214,6 +2831,259 @@
         }
       }
       g.globalAlpha = 1;
+    }
+    /* ---- pixel-art scenery props stamped onto the ground ---- */
+    {
+      const PPAL = {
+          k: "#1a1226",
+          w: "#ffffff",
+          y: "#ffd166",
+          o: "#ff8a1f",
+          r: "#ff4d6d",
+          g: "#5fd35f",
+          G: "#2f8a3a",
+          b: "#4ea1ff",
+          c: "#7df9ff",
+          p: "#b54cff",
+          P: "#6a2fb0",
+          n: "#8b5a2b",
+          N: "#5a3a1c",
+          s: "#c5cbd8",
+          S: "#6b7388",
+          m: "#ff8fab",
+          M: "#c2456a",
+          T: "#e8c88a",
+          U: "#a8844a",
+        },
+        SP = {
+          flower: [".m.m.", "mmymm", ".mym.", "..g..", ".gG..", "..g.."],
+          bush: [
+            "..GGGG...",
+            ".GggggG..",
+            "GgggGgggG",
+            "GgGgggGgG",
+            "GGgggggGG",
+            ".kGGGGGk.",
+          ],
+          dbush: [
+            "..kkkk...",
+            ".kGGGGk..",
+            "kGGgGGGGk",
+            "kGgGGGgGk",
+            "kGGGGGGGk",
+            ".kkkkkkk.",
+          ],
+          mush: ["..rrr..", ".rwrwr.", "rrrrrrr", "..TTT..", "..TUT.."],
+          stump: [
+            ".nnnnn.",
+            "nTTTTTn",
+            "nTnTnTn",
+            ".nNnNn.",
+            ".nNnNn.",
+            "nnNnNnn",
+          ],
+          cactus: [
+            "..g..",
+            "g.g.g",
+            "g.g.g",
+            "ggGgg",
+            "..gG.",
+            "..gG.",
+            "..gG.",
+          ],
+          srock: ["..TTT..", ".TTTTU.", "TTTTTUU", "UUUUUUU"],
+          skull: [".www.", "wkwkw", ".www.", ".wkw."],
+          crys: ["..c..", ".cwc.", "cwcbc", "cwcbc", ".cbb.", "..b.."],
+          wrock: ["..www..", ".wwwwS.", "wssssSS", "SSSSSSS"],
+          lava: ["..SS..", ".SSkS.", "SkSSkS", "oSrSSo", ".orro."],
+          chip: ["sksksk", "kGGGGk", "sGccGs", "kGGGGk", "sksksk"],
+          gem: ["..p..", ".pwp.", "pwppP", "pppPP", ".pPP.", "..P.."],
+          coral: ["m.m.m", "m.mmm", "mmmm.", ".mm..", ".mM.."],
+          puff: ["..www..", ".wwwwws", "wwwwwwS", ".SSSSS."],
+          star: ["..y..", "..y..", "yywyy", "..y..", "..y.."],
+          tree: [
+            "...GGGGG...",
+            "..GggggGG..",
+            ".GgggggggG.",
+            "GggGgggggGG",
+            "GgggggGgggG",
+            "GGgggggggGG",
+            ".GGgggGgGG.",
+            "..GGGGGGG..",
+            ".....nN....",
+            ".....nN....",
+            ".....nN....",
+            "....nnNN...",
+          ],
+          dead: [
+            "..n..n.....",
+            "..n..n..n..",
+            "...nnn..n..",
+            "....nn.nn..",
+            "....nnnn...",
+            ".....nN....",
+            ".....nN....",
+            "....nNN....",
+            "...nnNNn...",
+          ],
+          pine: [
+            ".....w.....",
+            "....www....",
+            "...wGGGw...",
+            "..wGGGGGw..",
+            "...wGGGw...",
+            "..wGGGGGw..",
+            ".wGGGGGGGw.",
+            "....nN.....",
+            "....nN.....",
+          ],
+          spire: [
+            ".....S.....",
+            "....SSS....",
+            "....SkS....",
+            "...SSkSS...",
+            "...SkSSS...",
+            "..SSSoSSS..",
+            "..SoSSroS..",
+            ".SSSSSSSSS.",
+            "SSSkSSSkSSS",
+          ],
+          pylon: [
+            ".....c.....",
+            ".....c.....",
+            "....kGk....",
+            "....kcGk...",
+            "....kGGk...",
+            "...ksGGsk..",
+            "...kGccGk..",
+            "...kGGGGk..",
+            "..kkkkkkkk.",
+          ],
+          bcrys: [
+            "....p......",
+            "...pwp..p..",
+            "...pwp.pwp.",
+            "..ppwpppwp.",
+            "..pppppppP.",
+            ".ppppPppPPP",
+            ".pppPPpPPPP",
+          ],
+          kelp: [
+            "..g........",
+            ".gg...g....",
+            ".g...gg..g.",
+            ".gg..g..gg.",
+            "..g..gg.g..",
+            "..gg..g.gg.",
+            "...g..gg.g.",
+            "...gG.g..G.",
+          ],
+          cpil: [
+            "...wwww....",
+            "..wwwwwww..",
+            ".wwwwwwwwwS",
+            "wwwwwwwwwSS",
+            ".wwwwwwwSS.",
+            "..wwwwSSS..",
+            "...wwwSS...",
+            "...SSSSS...",
+          ],
+          plan: [
+            "...ppppp...",
+            "..ppwppppp.",
+            ".pppppppppP",
+            "yyyyyyyyyyy",
+            ".ppppppPPPP",
+            "..pPPPPPP..",
+            "...PPPPP...",
+          ],
+        },
+        ZP =
+          [
+            ["flower", "flower", "bush", "flower"],
+            ["mush", "stump", "dbush", "mush"],
+            ["cactus", "srock", "skull", "cactus"],
+            ["crys", "wrock", "crys"],
+            ["lava", "lava", "srock"],
+            ["chip", "chip", "gem"],
+            ["gem", "gem", "crys"],
+            ["coral", "coral", "puff"],
+            ["puff", "puff", "star"],
+            ["star", "gem", "star"],
+          ][z] || [],
+        ZB =
+          [
+            ["tree", "tree"],
+            ["tree", "tree", "dbush"],
+            ["dead", "dead"],
+            ["pine", "pine"],
+            ["spire", "spire"],
+            ["pylon", "pylon"],
+            ["bcrys", "bcrys"],
+            ["kelp", "kelp"],
+            ["cpil", "cpil"],
+            ["plan", "bcrys"],
+          ][z] || [];
+      g.save();
+      g.setTransform(S, 0, 0, S, 0, -HYT * S);
+      const stamp = (rows, ox, oy) => {
+        g.fillStyle = "rgba(0,0,0,0.24)";
+        g.beginPath();
+        g.ellipse(
+          ox + rows[0].length / 2,
+          oy + rows.length - 0.5,
+          rows[0].length * 0.6,
+          1.6,
+          0,
+          0,
+          6.283,
+        );
+        g.fill();
+        const o = (x, y) =>
+          rows[y] && rows[y][x] && rows[y][x] !== "." ? 1 : 0;
+        for (let y = -1; y <= rows.length; y++)
+          for (let x = -1; x <= rows[0].length; x++)
+            if (
+              !o(x, y) &&
+              (o(x - 1, y) || o(x + 1, y) || o(x, y - 1) || o(x, y + 1))
+            ) {
+              g.fillStyle = "#1a1226";
+              g.globalAlpha = 0.75;
+              g.fillRect(ox + x, oy + y, 1, 1);
+              g.globalAlpha = 1;
+            }
+        rows.forEach((r, y) =>
+          [...r].forEach((ch, x) => {
+            if (ch !== "." && PPAL[ch]) {
+              g.fillStyle = PPAL[ch];
+              g.fillRect(ox + x, oy + y, 1, 1);
+            }
+          }),
+        );
+      };
+      const NP = Math.round(((16 + z) * W * 1.6) / 384);
+      for (let i = 0; i < NP && ZP.length; i++) {
+        const nm = ZP[Math.floor(rnd() * ZP.length)],
+          rows = SP[nm],
+          px = 6 + Math.floor(rnd() * (W - 20)),
+          py =
+            rnd() < 0.5
+              ? HYT + 8 + Math.floor(rnd() * 52)
+              : 178 + Math.floor(rnd() * 46);
+        stamp(rows, px, py);
+      }
+      /* big landmark props: trees, spires, pylons... mostly along the far edge */
+      const NB = Math.round((5 * W) / 384) + (z % 2);
+      for (let i = 0; i < NB && ZB.length; i++) {
+        const rows = SP[ZB[Math.floor(rnd() * ZB.length)]],
+          px = 4 + Math.floor(rnd() * (W - 24)),
+          py =
+            rnd() < 0.75
+              ? HYT + 4 + Math.floor(rnd() * 34)
+              : 184 + Math.floor(rnd() * 34);
+        stamp(rows, px, py);
+      }
+      g.restore();
     }
     return c;
   }
@@ -2746,7 +3616,13 @@
     /* Detailed ground texture layer */
     const tk = z + "|" + W + "|" + S + "|" + QP[Q].tex;
     if (QP[Q].tex)
-      x.drawImage(texCache[tk] || (texCache[tk] = genTex(z)), 0, HY, W, H - HY);
+      x.drawImage(
+        texCache.get(tk) || texCache.set(tk, genTex(z)),
+        0,
+        HY,
+        W,
+        H - HY,
+      );
     /* Soft cloud shadows drifting over the ground */
     if (z < 4 && QP[Q].clouds) {
       x.save();
@@ -3279,92 +4155,235 @@
         if (b.fl > 0) {
           R(X - 8, Y - 11, 16, 17, "#fff");
         } else if (b.t === 0) {
-          /* Shambling Zombie with rim highlight & stitches */
-          R(X - 7, Y - 11, 14, 18, K);
-          /* Head */
-          R(X - 6, Y - 10, 12, 8, "#6ab04c");
-          R(X - 5, Y - 10, 10, 2, "#9be378");
-          R(X - 6, Y - 4, 12, 2, "#4f8c36");
-          /* Glowing eyes, scar & mouth */
-          R(X - 4, Y - 7, 2, 2, "#ff4d6d");
-          R(X + 2, Y - 7, 2, 2, "#ff4d6d");
-          R(X - 4, Y - 7, 1, 1, "#fff");
-          R(X + 2, Y - 7, 1, 1, "#fff");
-          R(X - 3, Y - 4, 6, 1, "#2c4a21");
-          /* Outstretched zombie arms & tattered shirt */
-          R(X - 8, Y - 2 + shamble * 0.5, 3, 3, "#6ab04c");
-          R(X + 5, Y - 2 - shamble * 0.5, 3, 3, "#6ab04c");
-          R(X - 5, Y - 2, 10, 6, "#4a5a6a");
-          R(X - 3, Y - 1, 4, 3, "#364350");
-          R(X + 1, Y + 1, 2, 2, "#2b3540");
-          /* Legs */
-          R(X - 4, Y + 4, 3, 3, "#2b3540");
-          R(X + 1, Y + 4, 3, 3, "#2b3540");
+          /* Shambling Zombie: torn clothes, exposed ribs, stitched scalp, alternating gait */
+          const st = Math.sin(t / 150 + b.x) > 0 ? 1 : 0,
+            blink = Math.sin(t / 700 + b.x * 3) > 0.94,
+            ZG1 = "#6ab04c",
+            ZG2 = "#4f8c36",
+            ZG3 = "#a6e87f",
+            ZB = "#e6e0c8";
+          /* legs */
+          R(X - 5, Y + 4, 4, 4, K);
+          R(X + 1, Y + 4, 4, 4, K);
+          R(X - 4, Y + 4 + st, 3, 3 - st, "#2b3540");
+          R(X + 1, Y + 5 - st, 3, 2 + st, "#2b3540");
+          R(X - 4, Y + 6 + st, 3, 1, "#14181e");
+          R(X + 1, Y + 6, 3, 1, "#14181e");
+          /* torso */
+          R(X - 6, Y - 3, 12, 9, K);
+          R(X - 5, Y - 2, 10, 7, "#4a5a6a");
+          R(X - 5, Y - 2, 10, 1, "#6b7d90");
+          R(X + 2, Y - 1, 3, 6, "#364350");
+          R(X - 4, Y + 4, 2, 2, "#4a5a6a");
+          R(X - 1, Y + 5, 2, 1, "#4a5a6a");
+          R(X + 2, Y + 4, 2, 2, "#4a5a6a");
+          R(X - 3, Y - 1, 4, 4, ZG2);
+          R(X - 3, Y - 1, 4, 1, ZB);
+          R(X - 3, Y + 1, 4, 1, ZB);
+          R(X - 2, Y, 1, 3, "#2c4a21");
+          /* arms: outstretched, bobbing */
+          const ay = shamble * 0.6;
+          R(X - 10, Y - 4 + ay, 5, 4, K);
+          R(X + 5, Y - 4 - ay, 5, 4, K);
+          R(X - 9, Y - 3 + ay, 4, 2, ZG1);
+          R(X + 5, Y - 3 - ay, 4, 2, ZG1);
+          R(X - 10, Y - 3 + ay, 2, 3, ZG3);
+          R(X + 8, Y - 3 - ay, 2, 3, ZG3);
+          R(X - 9, Y - 4 + ay, 1, 1, ZB);
+          R(X + 8, Y - 4 - ay, 1, 1, ZB);
+          /* head */
+          R(X - 7, Y - 12, 14, 11, K);
+          R(X - 6, Y - 11, 12, 9, ZG1);
+          R(X - 5, Y - 11, 9, 1, ZG3);
+          R(X - 6, Y - 10, 1, 6, "#8dd163");
+          R(X + 4, Y - 9, 2, 7, ZG2);
+          R(X - 6, Y - 3, 12, 1, ZG2);
+          R(X - 5, Y - 13, 3, 2, "#3b2a1a");
+          R(X + 1, Y - 13, 4, 1, "#3b2a1a");
+          R(X + 3, Y - 12, 2, 1, "#3b2a1a");
+          R(X + 1, Y - 11, 1, 3, "#2c4a21");
+          R(X, Y - 10, 3, 1, "#2c4a21");
+          /* eyes: uneven sockets */
+          R(X - 5, Y - 8, 3, 3, "#1f2d18");
+          R(X + 1, Y - 7, 4, 3, "#1f2d18");
+          if (blink) {
+            R(X - 5, Y - 7, 3, 1, "#2c4a21");
+            R(X + 1, Y - 6, 4, 1, "#2c4a21");
+          } else {
+            R(X - 4, Y - 7, 2, 2, "#ff4d6d");
+            R(X + 2, Y - 6, 2, 2, "#ffd166");
+            R(X - 4, Y - 7, 1, 1, "#fff");
+            R(X + 2, Y - 6, 1, 1, "#fff");
+          }
+          R(X, Y - 5, 1, 1, "#2c4a21");
+          /* mouth + teeth */
+          R(X - 3, Y - 4, 7, 2, "#1f2d18");
+          R(X - 2, Y - 4, 1, 1, ZB);
+          R(X, Y - 4, 1, 1, ZB);
+          R(X + 2, Y - 4, 1, 1, ZB);
+          R(X - 1, Y - 3, 1, 1, ZB);
+          R(X + 1, Y - 3, 1, 1, ZB);
         } else if (b.t === 1) {
-          /* Horned Orc / Brute Monster */
-          R(X - 10, b.y + 4, 20, 6, "rgba(181,76,255,0.16)");
-          R(X - 9, Y - 12, 18, 19, K);
-          /* Horns with highlight */
-          R(X - 8, Y - 14, 3, 4, "#e6d8b5");
-          R(X + 5, Y - 14, 3, 4, "#e6d8b5");
-          R(X - 8, Y - 14, 1, 2, "#fff");
-          R(X + 5, Y - 14, 1, 2, "#fff");
-          /* Head & brow */
-          R(X - 7, Y - 11, 14, 9, "#7d5ba6");
-          R(X - 6, Y - 11, 12, 2, "#b18fe0");
-          R(X - 7, Y - 4, 14, 2, "#5b3e82");
-          /* Eyes & tusks */
-          R(X - 5, Y - 7, 3, 2, "#ffd166");
-          R(X + 2, Y - 7, 3, 2, "#ffd166");
-          R(X - 4, Y - 7, 1, 1, "#fff");
-          R(X + 3, Y - 7, 1, 1, "#fff");
-          R(X - 4, Y - 4, 2, 2, "#fff");
-          R(X + 2, Y - 4, 2, 2, "#fff");
-          /* Armored torso & shoulder plates */
-          R(X - 8, Y - 2, 16, 7, "#4b3869");
-          R(X - 8, Y - 2, 3, 3, "#8b9bb4");
-          R(X + 5, Y - 2, 3, 3, "#8b9bb4");
-          R(X - 6, Y - 1, 12, 4, "#634b8a");
-          R(X - 3, Y - 1, 6, 3, "#8b9bb4");
-          /* Feet */
+          /* Horned Orc Brute: spiked pauldrons, belt, tusks, swinging club */
+          const sw = Math.sin(t / 200 + b.x) * 1.6,
+            O1 = "#7d5ba6",
+            O2 = "#5b3e82",
+            O3 = "#b18fe0",
+            AR = "#8b9bb4";
+          R(X - 11, b.y + 4, 22, 6, "rgba(181,76,255,0.16)");
+          /* feet */
+          R(X - 7, Y + 4, 6, 4, K);
+          R(X + 1, Y + 4, 6, 4, K);
           R(X - 6, Y + 5, 4, 2, "#2f2242");
           R(X + 2, Y + 5, 4, 2, "#2f2242");
+          /* club (behind, right hand) */
+          R(X + 8, Y - 9 + sw, 5, 5, K);
+          R(X + 9, Y - 8 + sw, 3, 3, "#8b5a2b");
+          R(X + 10, Y - 5 + sw, 2, 9, K);
+          R(X + 10, Y - 5 + sw, 1, 9, "#6b4423");
+          R(X + 12, Y - 8 + sw, 1, 1, "#e6e0c8");
+          R(X + 8, Y - 7 + sw, 1, 1, "#e6e0c8");
+          R(X + 10, Y - 10 + sw, 1, 1, "#e6e0c8");
+          /* body */
+          R(X - 10, Y - 4, 20, 10, K);
+          R(X - 9, Y - 3, 18, 8, "#4b3869");
+          R(X - 6, Y - 3, 12, 7, "#634b8a");
+          R(X - 4, Y - 2, 8, 5, AR);
+          R(X - 4, Y - 2, 8, 1, "#c8d4e6");
+          R(X - 1, Y - 1, 2, 4, "#5f6c84");
+          R(X - 7, Y + 3, 14, 2, "#3a2a1a");
+          R(X - 1, Y + 3, 3, 2, "#ffd166");
+          /* pauldrons with spikes */
+          R(X - 11, Y - 5, 5, 4, K);
+          R(X + 6, Y - 5, 5, 4, K);
+          R(X - 10, Y - 4, 3, 2, AR);
+          R(X + 7, Y - 4, 3, 2, AR);
+          R(X - 10, Y - 4, 3, 1, "#c8d4e6");
+          R(X + 7, Y - 4, 3, 1, "#c8d4e6");
+          R(X - 10, Y - 7, 1, 2, "#e6e0c8");
+          R(X + 9, Y - 7, 1, 2, "#e6e0c8");
+          /* head */
+          R(X - 8, Y - 14, 16, 12, K);
+          R(X - 7, Y - 13, 14, 10, O1);
+          R(X - 6, Y - 13, 12, 2, O3);
+          R(X - 7, Y - 11, 1, 6, O3);
+          R(X + 4, Y - 10, 3, 7, O2);
+          R(X - 7, Y - 4, 14, 1, O2);
+          R(X - 6, Y - 9, 12, 2, O2);
+          /* horns */
+          R(X - 9, Y - 16, 3, 5, K);
+          R(X + 6, Y - 16, 3, 5, K);
+          R(X - 8, Y - 15, 2, 4, "#e6d8b5");
+          R(X + 6, Y - 15, 2, 4, "#e6d8b5");
+          R(X - 8, Y - 15, 1, 2, "#fff");
+          R(X + 6, Y - 15, 1, 2, "#fff");
+          R(X - 7, Y - 17, 1, 1, "#e6d8b5");
+          R(X + 7, Y - 17, 1, 1, "#e6d8b5");
+          /* eyes, nose, tusks */
+          R(X - 5, Y - 8, 4, 3, "#1a1226");
+          R(X + 1, Y - 8, 4, 3, "#1a1226");
+          R(X - 4, Y - 7, 3, 2, "#ffd166");
+          R(X + 1, Y - 7, 3, 2, "#ffd166");
+          R(X - 3, Y - 7, 1, 1, "#ff4d6d");
+          R(X + 2, Y - 7, 1, 1, "#ff4d6d");
+          R(X - 1, Y - 5, 2, 1, O2);
+          R(X - 4, Y - 4, 8, 2, "#2f1d47");
+          R(X - 4, Y - 5, 2, 3, "#fff");
+          R(X + 2, Y - 5, 2, 3, "#fff");
+          R(X - 4, Y - 3, 2, 1, "#d8d2b8");
+          R(X + 2, Y - 3, 2, 1, "#d8d2b8");
         } else {
-          /* Boss Demon Monster */
-          const pulse = Math.sin(t / 220 + b.x) > 0 ? 1 : 0;
-          R(X - 13, b.y + 3, 26, 7, "rgba(255,77,109,0.24)");
-          R(X - 10, b.y + 4, 20, 5, "rgba(255,209,102,0.16)");
-          R(X - 11, Y - 6, 22, 14, "rgba(255,77,109,.18)");
-          /* Wings */
-          R(X - 12, Y - 8 + shamble * 0.6, 4, 8, K);
-          R(X + 8, Y - 8 + shamble * 0.6, 4, 8, K);
-          R(X - 11, Y - 7 + shamble * 0.6, 3, 6, "#8a1c33");
-          R(X + 8, Y - 7 + shamble * 0.6, 3, 6, "#8a1c33");
-          /* Body outline */
-          R(X - 9, Y - 14, 18, 21, K);
-          /* Crown / Horns */
-          R(X - 8, Y - 17, 3, 5, "#ffd166");
-          R(X + 5, Y - 17, 3, 5, "#ffd166");
-          R(X - 2, Y - 16, 4, 3, "#ff4d6d");
-          /* Face */
-          R(X - 7, Y - 13, 14, 10, "#c92a49");
-          R(X - 6, Y - 12, 12, 2, "#e84a68");
-          /* Glowing eyes */
-          R(X - 5, Y - 9, 3, 2, pulse ? "#4fe3ff" : "#fff");
-          R(X + 2, Y - 9, 3, 2, pulse ? "#4fe3ff" : "#fff");
-          R(X - 3, Y - 5, 6, 2, "#400");
-          /* Torso & claws */
-          R(X - 8, Y - 3, 16, 8, "#70162b");
-          R(X - 5, Y - 2, 10, 5, "#9c1f3c");
-          R(X - 6, Y + 5, 4, 2, "#400b17");
-          R(X + 2, Y + 5, 4, 2, "#400b17");
+          /* Boss Demon: membrane wings, flame crown, glowing core rune, fangs, tail */
+          const pulse = Math.sin(t / 220 + b.x) > 0 ? 1 : 0,
+            fl = Math.sin(t / 90 + b.x) > 0 ? 1 : 0,
+            wf = shamble * 0.9,
+            D1 = "#c92a49",
+            D2 = "#9c1f3c",
+            D3 = "#70162b",
+            D4 = "#e84a68";
+          R(X - 14, b.y + 3, 28, 7, "rgba(255,77,109,0.24)");
+          R(X - 11, b.y + 4, 22, 5, "rgba(255,209,102,0.16)");
+          R(X - 13, Y - 7, 26, 15, "rgba(255,77,109,.14)");
+          /* wings with finger bones */
+          for (const sd of [-1, 1]) {
+            const wx = sd < 0 ? X - 17 : X + 9;
+            R(wx, Y - 12 + wf, 8, 14, K);
+            R(wx + 1, Y - 11 + wf, 6, 12, "#8a1c33");
+            R(wx + 1, Y - 11 + wf, 6, 2, "#b0284a");
+            R(wx + (sd < 0 ? 2 : 4), Y - 9 + wf, 1, 9, K);
+            R(wx + (sd < 0 ? 4 : 2), Y - 7 + wf, 1, 6, K);
+            R(wx + (sd < 0 ? 0 : 6), Y - 13 + wf, 2, 2, "#e6d8b5");
+          }
+          /* tail */
+          R(X + 7, Y + 4, 6, 2, K);
+          R(X + 8, Y + 4, 4, 1, D2);
+          R(X + 12, Y + 2, 3, 3, K);
+          R(X + 12, Y + 3, 2, 1, "#ffd166");
+          /* feet */
+          R(X - 8, Y + 4, 7, 4, K);
+          R(X + 1, Y + 4, 7, 4, K);
+          R(X - 7, Y + 5, 5, 2, "#400b17");
+          R(X + 2, Y + 5, 5, 2, "#400b17");
+          R(X - 8, Y + 7, 1, 1, "#e6d8b5");
+          R(X - 5, Y + 7, 1, 1, "#e6d8b5");
+          R(X + 3, Y + 7, 1, 1, "#e6d8b5");
+          R(X + 6, Y + 7, 1, 1, "#e6d8b5");
+          /* torso */
+          R(X - 10, Y - 5, 20, 11, K);
+          R(X - 9, Y - 4, 18, 9, D3);
+          R(X - 6, Y - 3, 12, 7, D2);
+          R(X - 6, Y - 3, 12, 1, D1);
+          R(X - 3, Y - 2, 6, 5, pulse ? "#4fe3ff" : "#ffd166");
+          R(X - 1, Y - 2, 2, 5, "#fff");
+          R(X - 3, Y, 6, 1, "#fff");
+          R(X - 4, Y - 1, 1, 3, pulse ? "#4fe3ff" : "#ffd166");
+          R(X + 3, Y - 1, 1, 3, pulse ? "#4fe3ff" : "#ffd166");
+          /* claws */
+          R(X - 11, Y - 1, 3, 5, K);
+          R(X + 8, Y - 1, 3, 5, K);
+          R(X - 10, Y, 1, 3, "#e6d8b5");
+          R(X - 9, Y + 1, 1, 3, "#e6d8b5");
+          R(X + 9, Y, 1, 3, "#e6d8b5");
+          R(X + 8, Y + 1, 1, 3, "#e6d8b5");
+          /* head */
+          R(X - 9, Y - 16, 18, 12, K);
+          R(X - 8, Y - 15, 16, 10, D1);
+          R(X - 7, Y - 15, 14, 2, D4);
+          R(X - 8, Y - 13, 1, 6, D4);
+          R(X + 5, Y - 11, 3, 6, D2);
+          R(X - 8, Y - 6, 16, 1, D2);
+          /* horns + flame crown */
+          R(X - 10, Y - 20, 4, 7, K);
+          R(X + 6, Y - 20, 4, 7, K);
+          R(X - 9, Y - 19, 2, 6, "#ffd166");
+          R(X + 7, Y - 19, 2, 6, "#ffd166");
+          R(X - 9, Y - 19, 1, 3, "#fff3b0");
+          R(X + 7, Y - 19, 1, 3, "#fff3b0");
+          R(X - 2, Y - 19 - fl, 4, 4 + fl, K);
+          R(X - 1, Y - 18 - fl, 2, 3 + fl, "#ff4d6d");
+          R(X, Y - 18 - fl, 1, 2, "#ffd166");
+          /* eyes */
+          const ec = pulse ? "#4fe3ff" : "#fff";
+          R(X - 7, Y - 11, 5, 4, K);
+          R(X + 2, Y - 11, 5, 4, K);
+          R(X - 6, Y - 10, 4, 2, ec);
+          R(X + 2, Y - 10, 4, 2, ec);
+          R(X - 4, Y - 10, 1, 2, "#400");
+          R(X + 3, Y - 10, 1, 2, "#400");
+          R(X - 7, Y - 12, 5, 1, D3);
+          R(X + 2, Y - 12, 5, 1, D3);
+          /* maw + fangs */
+          R(X - 4, Y - 7, 8, 3, "#400");
+          R(X - 4, Y - 7, 2, 2, "#fff");
+          R(X + 2, Y - 7, 2, 2, "#fff");
+          R(X - 1, Y - 5, 2, 1, "#ff4d6d");
         }
         if (b.hp < b.mx) {
-          R(X - 11, Y - 19, 22, 6, K);
-          R(X - 10, Y - 18, 20, 4, "#2a0812");
+          R(X - 11, Y - 22, 22, 6, K);
+          R(X - 10, Y - 21, 20, 4, "#2a0812");
           const bw = Math.max(1, (20 * b.hp) / b.mx);
-          R(X - 10, Y - 18, bw, 4, b.hp / b.mx > 0.4 ? "#5dff7a" : "#ff4d6d");
-          R(X - 10, Y - 18, bw, 1, "rgba(255,255,255,0.45)");
+          R(X - 10, Y - 21, bw, 4, b.hp / b.mx > 0.4 ? "#5dff7a" : "#ff4d6d");
+          R(X - 10, Y - 21, bw, 1, "rgba(255,255,255,0.45)");
         }
       } else {
         const p = it.o,
@@ -3565,7 +4584,7 @@
       }
     }
     const w0 = performance.now();
-    update(dt);
+    if (!menuOpen) update(dt);
     frameN++;
     if (
       !(document.documentElement.classList.contains("pn-open") && frameN & 1)
@@ -4446,12 +5465,12 @@
           .join("") +
         "</div>";
       const o = odds();
-      h += `<div class="sec"><span>POSSIBLE PETS</span><i>Tap a rarity to toggle auto-sell</i></div>`;
+      h += `<div class="sec"><span>POSSIBLE PETS</span></div>`;
       h +=
         '<div class="grid g3" style="grid-template-columns:repeat(3,1fr);max-height:none;margin-top:4px">';
       for (let r = 0; r < RN.length; r++) {
         const s = EPET[t][r];
-        h += `<div class="pc r${r}${G.as[r] ? " as-on" : ""}" style="border-color:${RC[r]}" data-a="as" data-v="${r}">${pcv({ s, r })}<div style="color:${RC[r]}">${RN[r]}</div>${SPD[s][0]}<div style="opacity:.75;margin-top:2px">${o[r].toFixed(r >= 4 ? 2 : 1)}%</div></div>`;
+        h += `<div class="pc r${r}" style="border-color:${RC[r]}">${pcv({ s, r })}<div style="color:${RC[r]}">${RN[r]}</div>${SPD[s][0]}<div style="opacity:.75;margin-top:2px">${o[r].toFixed(r >= 4 ? 2 : 1)}%</div></div>`;
       }
       h += "</div>";
     } else if (tab === "pets" || tab === "fuse") {
@@ -4541,6 +5560,8 @@
       });
       h += `<div class="bkd">ALL ${ZN.length} ZONES COMPLETE: ${G.bk.every(Boolean) ? '<span style="color:#8be37a">+20% COINS ACTIVE</span>' : "+20% COINS EXTRA"} (${G.bk.filter(Boolean).length}/${ZN.length} CLAIMED)</div></div>`;
     } else if (tab === "up") {
+      h += '<div class="wgrid">';
+      let hm = "";
       [
         ["coin", "Coin Bonus", `+30% coins (x${cm().toFixed(2)})`, 45],
         ["slots", "Pet Slots", "+1 equipped pet (max 8)", 5],
@@ -4573,16 +5594,20 @@
                 spd: "&#9889;",
                 xp: "&#11088;",
               }[k] || (UPW.find((u) => u[1] === k) || [])[3];
-          h +=
-            `<div class="row up u-${k}${lv >= m ? " maxed" : ""}"><div class="ico">${ic}</div><div class="nfo"><b>${n}</b><i class="lvb">Lv ${lv}/${m}</i><small>${d}</small><div class="pips"><div style="width:${Math.min(100, (lv / m) * 100)}%"></div></div></div>` +
+          const card =
+            `<div class="wcard upc u-${k}${lv >= m ? " maxed" : ""}"><div class="wscene upscene"><div class="ico">${ic}</div></div><div class="wbody"><b class="wn">${n}</b><div class="wstats"><span class="lv">Lv ${lv}/${m}</span></div><small class="updesc">${d}</small><div class="wprog"><div class="pips"><div style="width:${Math.min(100, (lv / m) * 100)}%"></div></div></div><div class="wact">` +
             (lv >= m
-              ? "<span>MAX</span>"
+              ? '<span class="upmax">MAX</span>'
               : `<button data-a="up" data-v="${k}" data-cost="${ucost(k)}"><small>UPGRADE</small><b>$${fmt(ucost(k))}</b></button>`) +
-            `</div>`;
+            `</div></div></div>`;
+          /* maxed upgrades go to the very end */
+          if (lv >= m) hm += card;
+          else h += card;
         });
       const nu = UPW.find((u) => !G.uz[u[0]]);
       if (nu)
-        h += `<div class="row up lkup"><div class="ico">&#128274;</div><div class="nfo"><b>???</b><small>Unlock ${ZN[nu[0]]} to reveal a new upgrade</small></div></div>`;
+        h += `<div class="wcard upc lkup"><div class="wscene upscene"><div class="ico">&#128274;</div></div><div class="wbody"><b class="wn">???</b><small class="updesc">Unlock ${ZN[nu[0]]} to reveal a new upgrade</small></div></div>`;
+      h += hm + "</div>";
     } else if (tab === "settings") {
       const row = (c, ic, n, d, ctl) =>
           `<div class="row st" style="--c:${c}"><div class="ico">${ic}</div><div class="nfo"><b>${n}</b><small>${d}</small></div>${ctl || ""}</div>`,
@@ -4671,7 +5696,7 @@
       });
       h += "</div>";
     }
-    panel.innerHTML = h;
+    panel.innerHTML = emo(h);
     if (
       tab === "book" ||
       tab === "fuse" ||
@@ -4728,7 +5753,6 @@
   };
   function show(res, title, fx) {
     pend = null;
-    lastRes = title ? null : res;
     clearTm();
     stopRiser();
     const mr = Math.max(...res.map((p) => p.r)),
@@ -4753,7 +5777,7 @@
         `<div class="lsub"><span style="color:${RC[mr]}">${RN[mr].toUpperCase()}</span> ${SPD[best.s][0].toUpperCase()}${cnt > 1 ? ` +${cnt - 1} MORE` : ""}</div>`
       : "";
     ov.innerHTML =
-      `<div class="ovb${fx ? (lg ? " shk2" : mr >= 2 ? " shk" : "") : ""}">` +
+      `<div class="ovb tapc${fx ? (lg ? " shk2" : mr >= 2 ? " shk" : "") : ""}">` +
       ban +
       (title
         ? `<div style="color:#ffd166;margin-bottom:8px;font-size:11px">${title}</div>`
@@ -4762,12 +5786,13 @@
       res
         .map(
           (p, i) =>
-            `<div class="pc r${p.r}${p._sold ? " sold" : ""}" style="border-color:${RC[p.r]};box-shadow:0 6px 16px ${RC[p.r]}44;animation-delay:${(lg && fx ? 420 : 0) + i * 70}ms">${NEWP.has(p) ? '<span class="nw">NEW!</span>' : ""}${pcv(p)}<div style="color:${RC[p.r]}">${RN[p.r]}</div>${SPD[p.s][0]}<br>DMG ${fmtD(P(p))}${p._sold ? `<div style="color:#ffd166;margin-top:3px">SOLD +$${fmt(p._sold)}</div>` : !title && G.pets.length > 1 ? `<div><button data-a="hsell" data-v="${p.id}">SELL +$${fmt(sellVal(p))}</button></div>` : ""}</div>`,
+            `<div class="pc r${p.r}" style="border-color:${RC[p.r]};box-shadow:0 6px 16px ${RC[p.r]}44;animation-delay:${(lg && fx ? 420 : 0) + i * 70}ms">${NEWP.has(p) ? '<span class="nw">NEW!</span>' : ""}${pcv(p)}<div style="color:${RC[p.r]}">${RN[p.r]}</div>${SPD[p.s][0]}<br>DMG ${fmtD(P(p))}</div>`,
         )
         .join("") +
       "</div>" +
       bkHint +
-      '<button data-a="close">OK</button></div>';
+      '<div class="taphint">TAP THE SCREEN TO CONTINUE</div></div>';
+    ovT = Date.now();
     thumbs(ov);
     if (fx) {
       burst(mr, [8, 14, 26, 80, 120, 160][mr]);
@@ -4789,7 +5814,7 @@
       `<canvas class="pt fuse-p3" width="16" height="16" data-s="${p.s}" data-r="${oldR}"></canvas>` +
       `</div>` +
       `<div class="flash3d" style="background:radial-gradient(circle,#fff 18%,${RC[p.r]} 60%,transparent 75%)"></div>` +
-      `</div><div>FUSING TO <span style="color:${RC[p.r]}">${RN[p.r].toUpperCase()}</span>...</div><small style="opacity:.6">tap to skip</small></div>`;
+      `</div><div>FUSING TO <span style="color:${RC[p.r]}">${RN[p.r].toUpperCase()}</span>...</div></div>`;
     thumbs(ov);
     beep(440, 0.14, "triangle", 0.04);
     setTimeout(() => beep(600, 0.14, "triangle", 0.04), 240);
@@ -4819,14 +5844,8 @@
       const p = roll(t);
       if (dexAdd(p.s)) NEWP.add(p);
       rarAdd(p);
-      if (G.as[p.r] && G.pets.length >= 1) {
-        const sv = sellVal(p);
-        G.coins += sv;
-        p._sold = sv;
-      } else {
-        G.pets.push(p);
-        if (G.eq.length < slots()) G.eq.push(p.id);
-      }
+      G.pets.push(p);
+      if (G.eq.length < slots()) G.eq.push(p.id);
       res.push(p);
     }
     auto();
@@ -4849,7 +5868,7 @@
       `<div class="shd3d"></div>` +
       `<canvas class="eg egg3d${lg ? " lg" : ""}" width="16" height="16" data-t="${t}"></canvas>` +
       `<div class="flash3d${lg ? " lg" : ""}" style="background:radial-gradient(circle,#fff 20%,${ec} 60%,transparent 75%)"></div>` +
-      `</div><div>${lg ? "SOMETHING'S HAPPENING!!" : "HATCHING..."}</div><small style="opacity:.6">tap to skip</small></div>`;
+      `</div><div>${lg ? "SOMETHING'S HAPPENING!!" : "HATCHING..."}</div></div>`;
     thumbs(ov);
     if (lg) {
       buildFx();
@@ -4879,14 +5898,13 @@
     save();
     upd();
     pend = null;
-    lastRes = null;
     clearTm();
     stopRiser();
     const r = all ? 5 : 3;
     ov.className = "lgr";
     ov.style.setProperty("--lr", LR[r]);
     ov.innerHTML =
-      `<div class="ovb shk2"><div class="lgd t${r} fx">${all ? "BOOK COMPLETE!!!" : "ZONE COMPLETE!"}</div>` +
+      `<div class="ovb tapc shk2"><div class="lgd t${r} fx">${all ? "BOOK COMPLETE!!!" : "ZONE COMPLETE!"}</div>` +
       `<div class="lsub"><span style="color:#ffd166">${ZN[z].toUpperCase()}</span> ${EPET[z].length}/${EPET[z].length} PETS FOUND</div>` +
       '<div class="res lg">' +
       EPET[z]
@@ -4897,46 +5915,32 @@
         .join("") +
       `</div><div style="margin-bottom:6px;color:#ffd166">+$${fmt(c)}</div>` +
       `<div style="margin-bottom:12px;color:#8be37a">COIN BONUS +5% (NOW x${bkM().toFixed(2)})${all ? "<br>+20% COMPLETIONIST BONUS!" : ""}</div>` +
-      '<button data-a="close">OK</button></div>';
+      '<div class="taphint">TAP THE SCREEN TO CONTINUE</div></div>';
+    ovT = Date.now();
     thumbs(ov);
     fanfare(r);
     burst(r, all ? 160 : 110);
     flash(r);
   }
-  let lastRes = null;
+  let ovT = 0;
   ov.onclick = (e) => {
-    if (pend) {
-      pend();
-      return;
-    }
-    const hs = e.target.closest("[data-a=hsell]");
-    if (hs && lastRes) {
-      const id = +hs.dataset.v,
-        p = lastRes.find((q) => q.id === id);
-      if (p && !p._sold && G.pets.length > 1) {
-        const sv = sellVal(p);
-        sell(id);
-        p._sold = sv;
-        auto();
-        save();
-        upd();
-        show(lastRes);
-      }
-      return;
-    }
-    if (e.target.closest("[data-a=close]")) {
-      lastRes = null;
+    /* egg / fuse animations can no longer be skipped */
+    if (pend) return;
+    if (
+      e.target.closest("[data-a=close]") ||
+      (ov.querySelector(".tapc") && Date.now() - ovT > 500)
+    ) {
       ov.className = "hide";
       render();
     }
   };
   addEventListener("keydown", (e) => {
-    if (ov.className === "hide") return;
+    if (menuOpen || ov.className === "hide") return;
     if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (pend) pend();
+      if (pend) return;
+      else if (ov.querySelector(".tapc") && Date.now() - ovT < 500) return;
       else {
-        lastRes = null;
         ov.className = "hide";
         render();
       }
@@ -4977,9 +5981,6 @@
         const q = byId(+v);
         if (q) fuseToggle(q);
       } else sel = +v;
-    } else if (a === "as") {
-      const i = +v;
-      G.as[i] = G.as[i] ? 0 : 1;
     } else if (a === "sort") {
       if (G.sort === v) G.sd = G.sd ? 0 : 1;
       else {
@@ -5186,6 +6187,61 @@
   const closePanel = () => document.documentElement.classList.remove("pn-open");
   $("#pclose").onclick = closePanel;
   $(".view").addEventListener("click", closePanel);
+
+  /* ===== Active tap / click damage =====
+     Tap or click a monster on the canvas to hit it yourself while pets auto-farm.
+     Damage: 2x the current world's base pet damage + 35% of your strongest equipped
+     pet, scaled by the damage upgrade. Crit chance = normal crit chance + 10%
+     (capped at 75%), using your normal Crit Power multiplier. */
+  const TAP_GAP = 60; /* ms between accepted taps - blocks macro/auto-clicker spam */
+  let lastTap = 0;
+  const tapDmg = () => {
+    let best = 0;
+    G.eq.forEach((id) => {
+      const p = byId(id);
+      if (p) best = Math.max(best, P(p));
+    });
+    return EB[G.zone] * 2 * dmgM() + best * 0.35;
+  };
+  cv.addEventListener("pointerdown", (e) => {
+    if (menuOpen) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const now = performance.now();
+    if (now - lastTap < TAP_GAP) return;
+    lastTap = now;
+    const r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const mx = ((e.clientX - r.left) / r.width) * W,
+      my = ((e.clientY - r.top) / r.height) * H,
+      reach =
+        e.pointerType === "mouse"
+          ? 15
+          : 21; /* fingers are fatter than cursors */
+    let tg = null,
+      bd = reach;
+    br.forEach((b) => {
+      if (b.hp <= 0) return;
+      const d = Math.hypot(b.x - mx, b.y - 3 - my);
+      if (d < bd) {
+        bd = d;
+        tg = b;
+      }
+    });
+    /* tap ripple: gold on hit, faint grey on a miss */
+    rings.push({
+      x: mx,
+      y: my,
+      r: 2,
+      mr: tg ? 12 : 8,
+      l: 0.2,
+      ml: 0.2,
+      c: tg ? "#ffd166" : "#ffffff55",
+    });
+    if (!tg) return;
+    const c = Math.random() < Math.min(0.75, critC() + 0.1);
+    hit(tg, tapDmg() * (c ? critM() : 1), c, 0, null);
+    beep(c ? 760 : 320 + Math.random() * 60, c ? 0.06 : 0.03, "square", 0.015);
+  });
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") closePanel();
   });
@@ -5216,8 +6272,8 @@
     de = document.documentElement;
   function resizeWorld() {
     const nw = Math.max(
-        384,
-        Math.min(576, Math.round(((innerWidth / innerHeight) * H) / 2) * 2),
+        512,
+        Math.min(800, Math.round(((innerWidth / innerHeight) * H) / 2) * 2),
       ),
       dpr = window.devicePixelRatio || 1,
       base = matchMedia("(pointer:coarse)").matches ? 3 : 4,
@@ -5234,7 +6290,8 @@
       x.imageSmoothingEnabled = false;
       bloomCv.width = Math.ceil(W / 3);
       bloomCv.height = Math.ceil(H / 3);
-      Object.keys(texCache).forEach((k) => delete texCache[k]);
+      texCache.clear();
+      petCache.clear(); /* sprites are keyed by scale; drop stale sizes on resize */
       br.forEach((b) => {
         b.x = Math.min(b.x, W - 24);
       });
@@ -5243,6 +6300,8 @@
       });
     }
     document.documentElement.style.setProperty("--ar", (W / H).toFixed(4));
+    document.documentElement.dataset.q =
+      Q; /* lets CSS drop heavy overlays on weak presets */
   }
   resizeWorld();
   addEventListener("resize", resizeWorld);
@@ -5288,7 +6347,8 @@
     (e) => {
       if (autoFs || !matchMedia("(pointer:coarse)").matches) return;
       autoFs = true;
-      if (e.target.closest && e.target.closest("#rotbtn,[data-a=s-fs]")) return;
+      if (e.target.closest && e.target.closest("#rotbtn,[data-a=s-fs],#sm-fs"))
+        return;
       goFull();
     },
     { passive: true },
@@ -5318,6 +6378,157 @@
       ov.innerHTML = `<div class="ovb">WELCOME BACK!<br><br>Your pets earned<br><b style="color:#ffd166">$${fmt(g)}</b><br>while you were away<br><br><button data-a="close">COLLECT</button></div>`;
     }
   }
+  /* ===== Start menu / title screen ===== */
+  const startEl = $("#start"),
+    smPlay = $("#sm-play"),
+    smNew = $("#sm-new"),
+    smBox = startEl.querySelector(".sm-box");
+  /* Splash tagline: random each launch, never the same one twice in a row */
+  const TAGLINES = [
+    "Did you check the Fuse Lab yet?",
+    "One more hatch. Probably.",
+    "60 sprites, zero regrets.",
+    "Commons in, Mythics out.",
+    "Zombies hate this one weird egg.",
+    "Press fuse and hope for the best.",
+    "Still hunting that Secret drop.",
+    "Rift-certified pixel power.",
+    "Your squad farms while you blink.",
+    "Eggs don't crack themselves.",
+    "Built on pixels, fueled by RNG.",
+    "More chests, bigger numbers.",
+    "10 worlds, one unstoppable pack.",
+    "Warning: May cause accidental fusing.",
+    "Tiny sprites, absurd DPS.",
+    "Forged in the lab, tested in the rift.",
+    "Just one more multi-hatch...",
+    "From pocket pals to cosmic threats.",
+    "RNG smiles on the bold (eventually).",
+    "Idle hands, busy critters.",
+  ];
+  (() => {
+    let last = -1;
+    try {
+      last = +localStorage.getItem("cf_tag");
+    } catch (e) {}
+    let i;
+    do i = Math.floor(Math.random() * TAGLINES.length);
+    while (i === last && TAGLINES.length > 1);
+    try {
+      localStorage.setItem("cf_tag", i);
+    } catch (e) {}
+    const t = $("#sm-tag");
+    t.textContent = TAGLINES[i];
+    t.classList.toggle("long", TAGLINES[i].length > 30);
+  })();
+  /* Floating embers behind the menu */
+  (() => {
+    const box = $("#sm-embers"),
+      cols = ["#ffb23c", "#ff7b2e", "#ffd166", "#ff4d6d"];
+    for (let i = 0; i < 22; i++) {
+      const e = document.createElement("i");
+      e.style.cssText = `--x:${Math.random() * 100}%;--s:${2 + Math.floor(Math.random() * 3)}px;--c:${cols[i % cols.length]};--dx:${Math.round((Math.random() - 0.5) * 120)}px;--t:${(5 + Math.random() * 6).toFixed(1)}s;--dl:${(-Math.random() * 10).toFixed(1)}s`;
+      box.appendChild(e);
+    }
+  })();
+  /* Pet parade: your five strongest pets, or a random lineup on a fresh save */
+  (() => {
+    let list = G.pets
+      .slice()
+      .sort((a, b) => P(b) - P(a))
+      .slice(0, 5);
+    /* fewer than 5 pets (fresh save): pad with a random lineup so the menu is never empty */
+    const used = new Set(list.map((p) => p.s));
+    while (list.length < 5) {
+      const sp = Math.floor(Math.random() * SPD.length);
+      if (used.has(sp)) continue;
+      used.add(sp);
+      list.push({
+        s: sp,
+        r: Math.min(3, Math.floor(Math.random() * Math.random() * 4.5)),
+      });
+    }
+    $("#sm-parade").innerHTML = list
+      .map((p, i) =>
+        pcv(p).replace(
+          "<canvas ",
+          `<canvas style="--i:${i};filter:drop-shadow(0 0 6px ${RC[p.r]}) drop-shadow(0 3px 0 #0009)" `,
+        ),
+      )
+      .join("");
+    try {
+      thumbs($("#sm-parade"));
+    } catch (e) {}
+  })();
+  /* --- start-menu settings panel (shares state + actions with the Settings tab) --- */
+  const fsSupported = !!(
+    de.requestFullscreen && document.fullscreenEnabled !== false
+  );
+  const smSync = () => {
+    smNew.hidden = !hadSave;
+    $("#sm-stats").innerHTML = hadSave
+      ? `<i class="coin"></i><span><b>$${fmt(G.coins)}</b> | ${G.pets.length} PETS</span>`
+      : "Hatch eggs. Collect pets. Forge your pack!";
+    const tog = (id, on, txt) => {
+      const b = $(id);
+      b.textContent = txt || (on ? "ON" : "OFF");
+      b.classList.toggle("is-on", !!on);
+    };
+    tog("#sm-snd", !G.mute);
+    tog("#sm-fps", !!G.fps);
+    const fsOn = !!document.fullscreenElement;
+    tog("#sm-fs", fsOn, fsOn ? "EXIT" : "ENTER");
+    $("#sm-fsrow").hidden = !fsSupported;
+    $("#sm-q").innerHTML = [["-1", "AUTO"], ...QP.map((p, i) => ["" + i, p.n])]
+      .map(
+        ([v, n]) =>
+          `<button data-q="${v}"${+v === G.ql ? ' class="on"' : ""}>${n}</button>`,
+      )
+      .join("");
+    $("#sm-qd").textContent =
+      G.ql < 0
+        ? "AUTO picks the best quality your device can run smoothly."
+        : QP[G.ql].d.split(". ")[0] + ".";
+  };
+  const smView = (set) => {
+    $("#sm-main").hidden = set;
+    $("#sm-set").hidden = !set;
+    smBox.classList.toggle("in-set", set);
+    smSync();
+    (set ? $("#sm-back") : $("#sm-open-set")).focus({ preventScroll: true });
+  };
+  smPlay.onclick = () => {
+    menuOpen = false;
+    startEl.classList.add("hide");
+    beep(660, 0.08, "triangle", 0.04);
+  };
+  smNew.onclick = () => resetDlg.showModal();
+  $("#sm-open-set").onclick = () => smView(true);
+  $("#sm-back").onclick = () => smView(false);
+  $("#sm-set").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.id === "sm-snd") settingsAct("s-snd");
+    else if (b.id === "sm-fps") settingsAct("s-fps");
+    else if (b.id === "sm-fs") {
+      toggleFs();
+      return; /* label refreshes on the fullscreenchange event */
+    } else if (b.dataset.q !== undefined) settingsAct("s-ql", b.dataset.q);
+    else return;
+    save();
+    smSync();
+  });
+  startEl.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#sm-set").hidden) {
+      e.stopPropagation();
+      smView(false);
+    }
+  });
+  document.addEventListener("fullscreenchange", () => {
+    if (menuOpen) smSync();
+  });
+  smSync();
+  smPlay.focus({ preventScroll: true });
   syncFps();
   render();
   requestAnimationFrame(loop);

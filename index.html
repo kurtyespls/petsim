@@ -2,10 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Pixel Pet Sim</title>
+    <title>CritterForge</title>
     <meta
       name="claude:search"
-      content="A pixel-art clicker and collector game inspired by Roblox Pet Simulator. Tap to break coins, chests and crystals, hatch eggs to collect pets of different rarities, equip pets that farm automatically, buy upgrades and unlock new worlds like Forest, Desert and Snow Peaks."
+      content="CritterForge: a pixel-art clicker and collector game. Tap to break coins, chests and crystals, hatch eggs to collect pets of different rarities, equip pets that farm automatically, buy upgrades and unlock new worlds like Forest, Desert and Snow Peaks."
     />
     <meta
       name="viewport"
@@ -24,7 +24,7 @@
     <div class="wrap">
       <div class="left">
         <div class="box hud">
-          <div class="logo">PIXEL PET SIM</div>
+          <div class="logo">CRITTERFORGE</div>
           <span class="chip"><i class="coin"></i><b id="coins">0</b></span
           ><span id="zn" class="zb"></span><span id="sl" class="chip"></span>
         </div>
@@ -48,8 +48,8 @@
         </div>
         <div id="panel" class="box"></div>
         <div style="text-align: center; opacity: 0.6; font-size: 7px">
-          Pets auto-attack! Switch SPREAD / ALL PETS above. Open the FUSE tab
-          and tap matching pets to fuse them (higher tiers need more).
+          Tap monsters to hit them. Pets auto-attack.
+          <br />Pet sprites: Tiny Creatures by Clint Bellanger (CC0)
         </div>
       </div>
     </div>
@@ -62,6 +62,52 @@
     <div id="fpsb" hidden>-- FPS</div>
     <div id="ov" class="hide"></div>
     <div id="fx"></div>
+    <div id="start" role="dialog" aria-labelledby="sm-title">
+      <div class="sm-fx" aria-hidden="true">
+        <div class="sm-rays"></div>
+        <div class="sm-embers" id="sm-embers"></div>
+      </div>
+      <div class="sm-box">
+        <div class="sm-brand">
+          <h1 id="sm-title" class="sm-logo">
+            <span class="l1">CRITTER</span><span class="l2">FORGE</span>
+          </h1>
+          <div id="sm-tag" class="sm-tag" aria-hidden="true"></div>
+        </div>
+        <div id="sm-parade" class="sm-parade" aria-hidden="true"></div>
+        <div id="sm-stats" class="sm-stats"></div>
+        <div id="sm-main" class="sm-view">
+          <button id="sm-play" class="sm-main">PLAY</button>
+          <button id="sm-open-set">SETTINGS</button>
+          <button id="sm-new" hidden>NEW GAME</button>
+        </div>
+        <div id="sm-set" class="sm-view sm-setview" hidden>
+          <div class="sm-sethead">SETTINGS</div>
+          <div class="sm-srow">
+            <span>SOUND</span>
+            <button id="sm-snd" class="sm-tog">ON</button>
+          </div>
+          <div class="sm-srow col">
+            <span>DISPLAY</span>
+            <div id="sm-q" class="sm-q"></div>
+            <small id="sm-qd"></small>
+          </div>
+          <div class="sm-srow">
+            <span>SHOW FPS</span>
+            <button id="sm-fps" class="sm-tog">OFF</button>
+          </div>
+          <div class="sm-srow" id="sm-fsrow">
+            <span>FULLSCREEN</span>
+            <button id="sm-fs" class="sm-tog">ENTER</button>
+          </div>
+          <button id="sm-back" class="sm-backbtn">BACK</button>
+        </div>
+        <div class="sm-tip">
+          Pets auto-attack. Tap monsters to help!<br />Sprites: Tiny Creatures
+          by Clint Bellanger (CC0)
+        </div>
+      </div>
+    </div>
     <dialog id="confirm" aria-labelledby="confirm-title">
       <h1 id="confirm-title">SELL ALL PETS?</h1>
       <p id="confirm-msg"></p>
